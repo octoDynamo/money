@@ -39,7 +39,7 @@ function Total({ accounts }) {
   )
 }
 
-export default function Accounts() {
+export default function Accounts({ refreshKey }) {
   const [accounts, setAccounts] = useState(null)
   const [name, setName] = useState('')
   const [type, setType] = useState('bank')
@@ -62,7 +62,7 @@ export default function Accounts() {
     return () => {
       active = false
     }
-  }, [])
+  }, [refreshKey])   
 
   async function addAccount(e) {
     e.preventDefault()
