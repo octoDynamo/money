@@ -7,16 +7,17 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: 'autoUpdate',
+      workbox: { globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'] },
       includeAssets: ['favicon.ico', 'apple-touch-icon-180x180.png'],
       manifest: {
-        name: 'Money Tracker',
-        short_name: 'Money',
+        name: 'Flouss',
+        short_name: 'Flouss',
         description: 'Personal expense tracker',
         lang: 'fr',
         start_url: '/',
         display: 'standalone',
-        background_color: '#ffffff',
-        theme_color: '#0f766e',
+        background_color: '#f5f6fa',
+        theme_color: '#3b3fc4',
         icons: [
           { src: 'pwa-64x64.png', sizes: '64x64', type: 'image/png' },
           { src: 'pwa-192x192.png', sizes: '192x192', type: 'image/png' },

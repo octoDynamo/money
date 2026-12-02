@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { supabase } from './lib/supabase'
 import Login from './Login'
+import Accounts from './Accounts'
 
 export default function App() {
   const [session, setSession] = useState(undefined)
@@ -11,14 +12,16 @@ export default function App() {
     return () => subscription.unsubscribe()
   }, [])
 
-  if (session === undefined) return <p>Loading…</p>
+  if (session === undefined) return null
   if (!session) return <Login />
 
   return (
-    <main>
-      <h1>Money Tracker</h1>
-      <p>Signed in as {session.user.email}</p>
-      <button onClick={() => supabase.auth.signOut()}>Sign out</button>
+    <main className="app">
+      <header className="topbar">
+        <span className="brand">Flouss</span>
+        <button className="btn-ghost small" onClick={() => supabase.auth.signOut()}>Sign out</button>
+      </header>
+      <Accounts />
     </main>
   )
 }

@@ -13,18 +13,23 @@ export default function Login() {
     setBusy(true)
     const { error } = await supabase.auth.signInWithPassword({ email, password })
     setBusy(false)
-    if (error) setError(error.message)
+    if (error) setError(error.message === 'Invalid login credentials' ? 'Email or password is wrong.' : error.message)
   }
 
   return (
-    <form onSubmit={signIn}>
-      <h1>Money Tracker</h1>
-      <input type="email" autoComplete="username" placeholder="email"
-        value={email} onChange={(e) => setEmail(e.target.value)} required />
-      <input type="password" autoComplete="current-password" placeholder="password"
-        value={password} onChange={(e) => setPassword(e.target.value)} required />
-      <button type="submit" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
-      {error && <p role="alert">{error}</p>}
-    </form>
+    <main className="login">
+      <form onSubmit={signIn}>
+        <h1 className="brand big">Flouss</h1>
+        <p className="muted">Where your money goes, kept for you only.</p>
+        <label>Email
+          <input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required />
+        </label>
+        <label>Password
+          <input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
+        </label>
+        {error && <p className="error" role="alert">{error}</p>}
+        <button type="submit" className="btn-primary" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
+      </form>
+    </main>
   )
 }
