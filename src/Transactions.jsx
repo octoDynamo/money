@@ -3,6 +3,7 @@ import { supabase } from './lib/supabase'
 import { formatDh } from './lib/money'
 import { dayLabel } from './lib/dates'
 import { toneFor } from './lib/greeting'
+import { IncomeIcon, TransferIcon } from './icons'
 
 function fetchTransactions() {
   return supabase
@@ -29,12 +30,14 @@ function groupByDay(rows) {
 
 function describe(t) {
   if (t.type === 'transfer') {
-    return { title: 'Transfer', detail: `${t.account.name} → ${t.to_account.name}`, sign: '', glyph: '⇄', tone: 'neutral' }
+    return { title: 'Transfer', detail: `${t.account.name} → ${t.to_account.name}`, sign: '', icon: <TransferIcon size={18} />, tone: 'neutral' }
   }
   const where = t.note ? `${t.note} · ${t.account.name}` : t.account.name
-  if (t.type === 'income') return { title: t.category?.name ?? 'Income', detail: where, sign: '+', glyph: '↓', tone: 'income' }
+  if (t.type === 'income') {
+    return { title: t.category?.name ?? 'Income', detail: where, sign: '+', icon: <IncomeIcon size={18} />, tone: 'income' }
+  }
   const title = t.category?.name ?? 'No category'
-  return { title, detail: where, sign: '−', glyph: title[0].toUpperCase(), tone: t.category ? toneFor(title) : 'neutral' }
+  return { title, detail: where, sign: '−', icon: title[0].toUpperCase(), tone: t.category ? toneFor(title) : 'neutral' }
 }
 
 export default function Transactions({ refreshKey, onEdit }) {
@@ -57,23 +60,23 @@ export default function Transactions({ refreshKey, onEdit }) {
   if (rows === null) return null
 
   return (
-    <section className="transactions">
-      <div className="section-head"><h2>Recent activity</h2></div>
+    <section className="group-section">
+      <h2 className="group-title">Recent Activity</h2>
       {rows.length === 0 ? (
-        <p className="empty">Log your first expense with the + button.</p>
+        <p className="group-footer">Tap + to log your first expense.</p>
       ) : (
         groupByDay(rows).map(({ day, items }) => (
-          <div key={day} className="day">
-            <h3>{dayLabel(day)}</h3>
-            <ul className="tx-list">
+          <div key={day}>
+            <h3 className="group-header">{dayLabel(day)}</h3>
+            <ul className="group">
               {items.map((t) => {
-                const { title, detail, sign, glyph, tone } = describe(t)
+                const { title, detail, sign, icon, tone } = describe(t)
                 return (
-                  <li key={t.id}>
-                    <button className="tx-row" onClick={() => onEdit(t)}>
-                      <span className={`avatar tone-${tone}`} aria-hidden="true">{glyph}</span>
-                      <span className="tx-main">{title}<small>{detail}</small></span>
-                      <span className={`tx-amount ${t.type}`}>{sign}{formatDh(t.amount)}</span>
+                  <li key={t.id} className="cell">
+                    <button className="cell-button" onClick={() => onEdit(t)}>
+                      <span className={`squircle tone-${tone}`} aria-hidden="true">{icon}</span>
+                      <span className="cell-text">{title}<small>{detail}</small></span>
+                      <span className={`cell-value ${t.type}`}>{sign}{formatDh(t.amount)}</span>
                     </button>
                   </li>
                 )

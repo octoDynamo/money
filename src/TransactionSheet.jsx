@@ -117,81 +117,86 @@ export default function TransactionSheet({ ref, onSaved }) {
     finish()
   }
 
-  const submitLabel = editingId ? 'Save changes' : { expense: 'Add expense', income: 'Add income', transfer: 'Add transfer' }[type]
+  const title = editingId ? 'Edit Transaction' : { expense: 'New Expense', income: 'New Income', transfer: 'New Transfer' }[type]
 
   return (
-    <>
-      <div className="dock" aria-hidden="true" />
-      <button className="fab" aria-label="Add transaction" onClick={() => open()}>+</button>
-      <dialog ref={sheet} className="sheet" onClick={(e) => e.target === sheet.current && sheet.current.close()}>
-        <form onSubmit={save}>
-          <fieldset className="segmented three">
-            <legend className="visually-hidden">Type</legend>
-            {TYPES.map(([value, label]) => (
-              <label key={value}>
-                <input type="radio" name="tx-type" value={value} checked={type === value} onChange={() => setType(value)} />
-                {label}
-              </label>
-            ))}
-          </fieldset>
-          <label>Amount
-            <span className="input-suffix">
-              <input inputMode="decimal" placeholder="0,00" value={amount} onChange={(e) => setAmount(e.target.value)} autoFocus required />
-              <span>MAD</span>
-            </span>
-          </label>
-          {type === 'expense' && (
-            <label>Category
-              <select value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>
-                <option value="">No category</option>
-                {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-                <option value={NEW}>New category…</option>
-              </select>
+    <dialog ref={sheet} className="sheet" onClick={(e) => e.target === sheet.current && sheet.current.close()}>
+      <form onSubmit={save}>
+        <header className="sheet-nav">
+          <button type="button" className="nav-btn" onClick={() => sheet.current.close()}>Cancel</button>
+          <h2>{title}</h2>
+          <button type="submit" className="nav-btn strong" disabled={saving}>{editingId ? 'Save' : 'Add'}</button>
+        </header>
+
+        <fieldset className="segmented">
+          <legend className="visually-hidden">Type</legend>
+          {TYPES.map(([value, label]) => (
+            <label key={value}>
+              <input type="radio" name="tx-type" value={value} checked={type === value} onChange={() => setType(value)} />
+              {label}
             </label>
+          ))}
+        </fieldset>
+
+        <label className="amount-entry">
+          <span className="visually-hidden">Amount</span>
+          <input inputMode="decimal" placeholder="0" value={amount} onChange={(e) => setAmount(e.target.value)} autoFocus required />
+          <span className="amount-unit">MAD</span>
+        </label>
+
+        <ul className="group">
+          {type === 'expense' && (
+            <li className="field">
+              <label htmlFor="tx-cat">Category</label>
+              <select id="tx-cat" value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>
+                <option value="">None</option>
+                {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                <option value={NEW}>New Category…</option>
+              </select>
+            </li>
           )}
           {type === 'expense' && categoryId === NEW && (
-            <label>New category name
-              <input placeholder="Courses, Transport, Café…" value={newCategory} onChange={(e) => setNewCategory(e.target.value)} required />
-            </label>
+            <li className="field">
+              <label htmlFor="tx-newcat">Name</label>
+              <input id="tx-newcat" placeholder="Courses, Transport" value={newCategory} onChange={(e) => setNewCategory(e.target.value)} required />
+            </li>
           )}
-          <div className="row">
-            <label>{{ expense: 'Paid from', income: 'Received in', transfer: 'From' }[type]}
-              <select value={accountId} onChange={(e) => setAccountId(e.target.value)} required>
+          <li className="field">
+            <label htmlFor="tx-from">{{ expense: 'Paid from', income: 'Received in', transfer: 'From' }[type]}</label>
+            <select id="tx-from" value={accountId} onChange={(e) => setAccountId(e.target.value)} required>
+              {accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+            </select>
+          </li>
+          {type === 'transfer' && (
+            <li className="field">
+              <label htmlFor="tx-to">To</label>
+              <select id="tx-to" value={toAccountId} onChange={(e) => setToAccountId(e.target.value)} required>
                 {accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
               </select>
-            </label>
-            {type === 'transfer' ? (
-              <label>To
-                <select value={toAccountId} onChange={(e) => setToAccountId(e.target.value)} required>
-                  {accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
-                </select>
-              </label>
-            ) : (
-              <label>Date
-                <input type="date" value={date} max={todayISO()} onChange={(e) => setDate(e.target.value)} required />
-              </label>
-            )}
-          </div>
-          {type === 'transfer' && (
-            <label>Date
-              <input type="date" value={date} max={todayISO()} onChange={(e) => setDate(e.target.value)} required />
-            </label>
+            </li>
           )}
-          <label>Note
-            <input placeholder="Optional — msemen + café" value={note} onChange={(e) => setNote(e.target.value)} />
-          </label>
-          {error && <p className="error" role="alert">{error}</p>}
-          <div className="sheet-actions">
-            {editingId && (
-              <button type="button" className={`btn-danger${confirmDelete ? ' armed' : ''}`} onClick={remove} disabled={saving}>
-                {confirmDelete ? 'Confirm delete' : 'Delete'}
+          <li className="field">
+            <label htmlFor="tx-date">Date</label>
+            <input id="tx-date" type="date" value={date} max={todayISO()} onChange={(e) => setDate(e.target.value)} required />
+          </li>
+          <li className="field">
+            <label htmlFor="tx-note">Note</label>
+            <input id="tx-note" placeholder="Optional" value={note} onChange={(e) => setNote(e.target.value)} />
+          </li>
+        </ul>
+
+        {error && <p className="error" role="alert">{error}</p>}
+
+        {editingId && (
+          <ul className="group">
+            <li className="cell">
+              <button type="button" className={`cell-action destructive${confirmDelete ? ' armed' : ''}`} onClick={remove} disabled={saving}>
+                {confirmDelete ? 'Tap Again to Delete' : 'Delete Transaction'}
               </button>
-            )}
-            <button type="button" className="btn-ghost" onClick={() => sheet.current.close()}>Cancel</button>
-            <button type="submit" className="btn-primary" disabled={saving}>{saving ? 'Saving…' : submitLabel}</button>
-          </div>
-        </form>
-      </dialog>
-    </>
+            </li>
+          </ul>
+        )}
+      </form>
+    </dialog>
   )
 }

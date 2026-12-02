@@ -2,8 +2,13 @@ import { useEffect, useRef, useState } from 'react'
 import { supabase } from './lib/supabase'
 import { formatDh, splitDh, toCentimes } from './lib/money'
 import { useCountUp } from './lib/useCountUp'
+import { BankIcon, CashIcon, SavingsIcon } from './icons'
 
-const TYPE_LABEL = { bank: 'Bank', cash: 'Cash', savings: 'Savings' }
+const TYPES = {
+  bank: { label: 'Bank', Icon: BankIcon },
+  cash: { label: 'Cash', Icon: CashIcon },
+  savings: { label: 'Savings', Icon: SavingsIcon },
+}
 
 function fetchAccounts() {
   return supabase
@@ -15,31 +20,23 @@ function fetchAccounts() {
 
 function BalanceCard({ accounts }) {
   const total = accounts.reduce((sum, a) => sum + a.balance, 0)
-  const shown = useCountUp(total)
-  const { whole, cents } = splitDh(shown)
+  const { whole, cents } = splitDh(useCountUp(total))
   const positive = accounts.filter((a) => a.balance > 0)
   const base = positive.reduce((sum, a) => sum + a.balance, 0)
 
   return (
-    <section className="card" aria-label="Total balance">
-      <div className="card-top">
-        <span className="card-label">Total balance</span>
-        <span className="chip" aria-hidden="true" />
-      </div>
-      <p className="card-amount">
-        {whole}<span className="card-cents">{cents}</span>
-        <span className="card-currency">MAD</span>
-      </p>
+    <section className="balance" aria-label="Total balance">
+      <p className="balance-label">Total balance</p>
+      <p className="balance-amount">{whole}<span>{cents} MAD</span></p>
       {base > 0 && (
         <div className="split" role="img"
           aria-label={positive.map((a) => `${a.name} ${formatDh(a.balance)}`).join(', ')}>
           {positive.map((a, i) => (
             <span key={a.id} className={`split-part tone-${accounts.indexOf(a) % 5}`}
-              style={{ '--share': a.balance / base, '--delay': `${300 + i * 90}ms` }} />
+              style={{ '--share': a.balance / base, '--delay': `${150 + i * 80}ms` }} />
           ))}
         </div>
       )}
-      <p className="card-foot">{accounts.length} {accounts.length === 1 ? 'account' : 'accounts'}</p>
     </section>
   )
 }
@@ -91,61 +88,61 @@ export default function Accounts({ refreshKey }) {
     apply(await fetchAccounts())
   }
 
-  if (accounts === null) return <div className="card card-skeleton" aria-label="Loading" />
+  if (accounts === null) return <div className="balance skeleton" aria-label="Loading" />
 
   return (
     <>
       <BalanceCard accounts={accounts} />
 
-      <section className="accounts">
-        <div className="section-head">
-          <h2>Accounts</h2>
-        </div>
-        <div className="tiles">
-          {accounts.map((a, i) => (
-            <article key={a.id} className={`tile${a.id === freshId ? ' fresh' : ''}`}>
-              <span className={`tile-dot tone-${i % 5}`} aria-hidden="true" />
-              <span className="tile-name">{a.name}</span>
-              <span className="tile-type">{TYPE_LABEL[a.type]}</span>
-              <span className={`tile-balance${a.balance < 0 ? ' negative' : ''}`}>{formatDh(a.balance)}</span>
-            </article>
-          ))}
-          <button className="tile tile-add" onClick={() => sheet.current.showModal()}>
-            <span className="tile-plus" aria-hidden="true">+</span>
-            Add account
-          </button>
-        </div>
+      <section className="group-section">
+        <h2 className="group-title">Accounts</h2>
+        <ul className="group">
+          {accounts.map((a, i) => {
+            const { label, Icon } = TYPES[a.type]
+            return (
+              <li key={a.id} className={`cell${a.id === freshId ? ' fresh' : ''}`}>
+                <span className={`squircle tone-${i % 5}`}><Icon size={18} /></span>
+                <span className="cell-text">{a.name}<small>{label}</small></span>
+                <span className={`cell-value${a.balance < 0 ? ' negative' : ''}`}>{formatDh(a.balance)}</span>
+              </li>
+            )
+          })}
+          <li className="cell">
+            <button className="cell-action" onClick={() => { setError(null); sheet.current.showModal() }}>Add Account</button>
+          </li>
+        </ul>
         {accounts.length === 0 && (
-          <p className="empty">Add the accounts you use — your bank card, the cash in your wallet — with what each holds today.</p>
+          <p className="group-footer">Add the accounts you use — your bank card, the cash in your wallet — with what each holds today.</p>
         )}
       </section>
 
       <dialog ref={sheet} className="sheet" onClick={(e) => e.target === sheet.current && sheet.current.close()}>
         <form onSubmit={addAccount}>
-          <h2>New account</h2>
-          <label>Name
-            <input placeholder="CIH, Cash, Épargne…" value={name} onChange={(e) => setName(e.target.value)} required autoFocus />
-          </label>
-          <fieldset className="segmented three">
+          <header className="sheet-nav">
+            <button type="button" className="nav-btn" onClick={() => sheet.current.close()}>Cancel</button>
+            <h2>New Account</h2>
+            <button type="submit" className="nav-btn strong" disabled={saving}>Add</button>
+          </header>
+          <ul className="group">
+            <li className="field">
+              <label htmlFor="acc-name">Name</label>
+              <input id="acc-name" placeholder="CIH, Cash, Épargne" value={name} onChange={(e) => setName(e.target.value)} required autoFocus />
+            </li>
+            <li className="field">
+              <label htmlFor="acc-balance">Balance today</label>
+              <input id="acc-balance" inputMode="decimal" placeholder="0,00 MAD" value={opening} onChange={(e) => setOpening(e.target.value)} />
+            </li>
+          </ul>
+          <fieldset className="segmented">
             <legend className="visually-hidden">Type</legend>
-            {Object.entries(TYPE_LABEL).map(([value, label]) => (
+            {Object.entries(TYPES).map(([value, { label }]) => (
               <label key={value}>
                 <input type="radio" name="type" value={value} checked={type === value} onChange={() => setType(value)} />
                 {label}
               </label>
             ))}
           </fieldset>
-          <label>Balance today
-            <span className="input-suffix">
-              <input inputMode="decimal" placeholder="0,00" value={opening} onChange={(e) => setOpening(e.target.value)} />
-              <span>MAD</span>
-            </span>
-          </label>
           {error && <p className="error" role="alert">{error}</p>}
-          <div className="sheet-actions">
-            <button type="button" className="btn-ghost" onClick={() => sheet.current.close()}>Cancel</button>
-            <button type="submit" className="btn-primary" disabled={saving}>{saving ? 'Saving…' : 'Add account'}</button>
-          </div>
         </form>
       </dialog>
     </>

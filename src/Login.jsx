@@ -13,22 +13,27 @@ export default function Login() {
     setBusy(true)
     const { error } = await supabase.auth.signInWithPassword({ email, password })
     setBusy(false)
-    if (error) setError(error.message === 'Invalid login credentials' ? 'Email or password is wrong.' : error.message)
+    if (error) setError(error.message === 'Invalid login credentials' ? 'Email or password is incorrect.' : error.message)
   }
 
   return (
     <main className="login">
       <form onSubmit={signIn}>
-        <h1 className="brand big">Flouss</h1>
-        <p className="muted">Where your money goes, kept for you only.</p>
-        <label>Email
-          <input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required />
-        </label>
-        <label>Password
-          <input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
-        </label>
+        <div className="login-mark" aria-hidden="true">dh</div>
+        <h1>Flouss</h1>
+        <p className="login-sub">Sign in to see where your money goes.</p>
+        <ul className="group">
+          <li className="field">
+            <label htmlFor="email" className="visually-hidden">Email</label>
+            <input id="email" type="email" placeholder="Email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required />
+          </li>
+          <li className="field">
+            <label htmlFor="password" className="visually-hidden">Password</label>
+            <input id="password" type="password" placeholder="Password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
+          </li>
+        </ul>
         {error && <p className="error" role="alert">{error}</p>}
-        <button type="submit" className="btn-primary" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
+        <button type="submit" className="btn-filled" disabled={busy}>{busy ? 'Signing In…' : 'Sign In'}</button>
       </form>
     </main>
   )

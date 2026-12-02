@@ -21,3 +21,10 @@ export function splitDh(centimes) {
   const [whole, cents] = format(centimes).split(',')
   return { whole, cents: ',' + cents }
 }
+
+// Rounded to whole dirhams for tight spaces: 8 000 MAD.
+const whole = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 0 })
+
+export function formatDhShort(centimes) {
+  return `${whole.format(Math.round(centimes / 100)).replace(/ /g, ' ')} MAD`
+}
