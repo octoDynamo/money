@@ -10,6 +10,14 @@ const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SE
 const say = (text: string, status = 200) => new Response(text, { status, headers: { 'Content-Type': 'text/plain; charset=utf-8' } })
 const fmt = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 2 })
 
+type Account = { id: string; name: string; type: string; archived: boolean }
+type Category = { id: string; name: string; parent_id: string | null }
+type Rule = { keyword: string; category_id: string }
+type Item = { type: string; amount: number | null; accountId: string; toAccountId: string | null; categoryId: string | null; date: string | null; note: string | null; confidence?: number }
+// parser.js is plain JS whose defaults (accounts = [], defaultAccountId = null) type as never[]/null: state the real signature.
+type ParseContext = { accounts: Account[]; categories: Category[]; rules: Map<string, string>; today: Date; defaultAccountId: string }
+const parseText = parse as unknown as (text: string, ctx: ParseContext) => Item[]
+
 async function sha256(text: string) {
   const bytes = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))
   return [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('')
@@ -33,35 +41,37 @@ Deno.serve(async (req) => {
   const { count } = await db.from('transactions').select('id', { count: 'exact', head: true }).eq('user_id', userId).eq('source', 'shortcut').gte('created_at', hourAgo)
   if ((count ?? 0) >= 60) return say('Too many entries this hour. Try again later.', 429)
 
-  const live = async (table: string, cols: string) => (await db.from(table).select(cols).eq('user_id', userId).is('deleted_at', null)).data ?? []
+  // The table name is a variable, so supabase-js can't infer the row type: the caller states it.
+  const live = async <T,>(table: string, cols: string) =>
+    ((await db.from(table).select(cols).eq('user_id', userId).is('deleted_at', null)).data ?? []) as unknown as T[]
   const [accounts, categories, rulesRows] = await Promise.all([
-    live('accounts', 'id, name, type, archived'), live('categories', 'id, name, parent_id'), live('keyword_rules', 'keyword, category_id'),
+    live<Account>('accounts', 'id, name, type, archived'), live<Category>('categories', 'id, name, parent_id'), live<Rule>('keyword_rules', 'keyword, category_id'),
   ])
-  const usable = accounts.filter((a: { archived: boolean }) => !a.archived)
+  const usable = accounts.filter((a) => !a.archived)
   if (!usable.length) return say('Add an account in Flouss first.', 400)
-  const rules = new Map(rulesRows.map((r: { keyword: string; category_id: string }) => [r.keyword, r.category_id]))
+  const rules = new Map(rulesRows.map((r) => [r.keyword, r.category_id]))
   const today = todayIn()
-  const defaultAccount = (usable.find((a: { type: string }) => a.type === 'cash') ?? usable[0]).id
-  const items = parse(text, { accounts: usable, categories, rules, today, defaultAccountId: defaultAccount })
+  const defaultAccount = (usable.find((a) => a.type === 'cash') ?? usable[0]).id
+  const items = parseText(text, { accounts: usable, categories, rules, today, defaultAccountId: defaultAccount })
 
   const rows = []
-  const spoken = []
-  const skipped = []
+  const spoken: string[] = []
+  const skipped: string[] = []
   for (const it of items) {
-    if (!it.amount) { skipped.push(it.note ?? 'an item'); continue }
-    if (it.type === 'transfer' && (!it.toAccountId || it.toAccountId === it.accountId)) { skipped.push(it.note ?? 'a transfer'); continue }
-    const sure = it.type !== 'expense' || (it.categoryId && it.confidence >= 0.85)
+    if (!it.amount) { skipped.push(`${it.note ?? 'an item'} (no amount)`); continue }
+    if (it.type === 'transfer' && (!it.toAccountId || it.toAccountId === it.accountId)) { skipped.push(`${it.note ?? 'a transfer'} (no destination account)`); continue }
+    const sure = it.type !== 'expense' || (!!it.categoryId && (it.confidence ?? 0) >= 0.85)
     rows.push({
       user_id: userId, type: it.type, amount: it.amount, account_id: it.accountId, to_account_id: it.type === 'transfer' ? it.toAccountId : null,
       category_id: it.type === 'expense' ? it.categoryId ?? null : null, occurred_on: it.date ?? toISODate(today), note: it.note,
       raw_text: text, source: 'shortcut', confidence: it.confidence, status: sure ? 'confirmed' : 'pending',
     })
-    const cat = categories.find((c: { id: string }) => c.id === it.categoryId)?.name
+    const cat = categories.find((c) => c.id === it.categoryId)?.name
     spoken.push(`${it.note ?? (it.type === 'income' ? 'income' : 'expense')} ${fmt.format(it.amount / 100)} dirhams${cat ? ` in ${cat}` : ''}${sure ? '' : ' (to review)'}`)
   }
   if (!rows.length) return say(`I couldn’t find an amount in “${text}”.`, 422)
   const { error } = await db.from('transactions').insert(rows)
   if (error) return say(`Couldn’t save: ${error.message}`, 500)
   await db.from('shortcut_keys').update({ last_used_at: new Date().toISOString() }).eq('user_id', userId)
-  return say(`Added ${spoken.join(', ')}.${skipped.length ? ` Skipped ${skipped.join(', ')} (no amount).` : ''}`)
+  return say(`Added ${spoken.join(', ')}.${skipped.length ? ` Skipped ${skipped.join(', ')}.` : ''}`)
 })

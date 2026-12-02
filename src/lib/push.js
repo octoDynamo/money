@@ -42,6 +42,10 @@ export async function disablePush() {
 
 export async function sendTest() {
   const { data, error } = await supabase.functions.invoke('notify', { body: { test: true } })
-  if (error) throw new Error(error.message)
+  if (error) {
+    // supabase-js only says "non-2xx status code"; the function's own { error } explains what's wrong.
+    const detail = await error.context?.json?.().catch(() => null)
+    throw new Error(detail?.error ?? error.message)
+  }
   if (!data?.sent) throw new Error('No device is subscribed yet.')
 }

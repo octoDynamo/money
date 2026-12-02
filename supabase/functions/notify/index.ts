@@ -7,7 +7,14 @@ import { computeAlerts } from '../_shared/alerts.js'
 import { todayIn } from '../_shared/today.js'
 
 const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!)
-webpush.setVapidDetails(Deno.env.get('VAPID_SUBJECT')!, Deno.env.get('VAPID_PUBLIC_KEY')!, Deno.env.get('VAPID_PRIVATE_KEY')!)
+// Configured once at start; a missing/invalid key is reported per request instead of crashing the function.
+let vapidError: string | null = null
+try {
+  webpush.setVapidDetails(Deno.env.get('VAPID_SUBJECT') ?? '', Deno.env.get('VAPID_PUBLIC_KEY') ?? '', Deno.env.get('VAPID_PRIVATE_KEY') ?? '')
+} catch (err) {
+  vapidError = `Push keys missing or invalid (${(err as Error).message}). Set VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY and VAPID_SUBJECT with supabase secrets set.`
+}
+const cronSecret = Deno.env.get('CRON_SECRET') ?? ''
 
 const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, apikey, content-type, x-client-info' }
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json' } })
@@ -54,8 +61,10 @@ async function alertUser(userId: string) {
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors })
+  if (vapidError) return json({ error: vapidError }, 500)
   try {
-    if (req.headers.get('x-cron-secret') === Deno.env.get('CRON_SECRET')) {
+    // An unset CRON_SECRET never matches, so the all-users path can't be opened by an empty header.
+    if (cronSecret && req.headers.get('x-cron-secret') === cronSecret) {
       const { data: subs } = await db.from('push_subscriptions').select('user_id')
       const users = [...new Set((subs ?? []).map((s) => s.user_id))]
       const results = []
