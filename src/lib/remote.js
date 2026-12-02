@@ -2,6 +2,7 @@
 import { supabase } from './supabase'
 
 const CONFLICT = { keyword_rules: 'user_id,keyword', settings: 'user_id' }
+
 const PAGE = 1000
 const TIMEOUT_MS = 15000 // a request on a dead mobile connection can hang forever without this
 

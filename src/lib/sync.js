@@ -2,9 +2,8 @@
 // Push: upload rows marked dirty. Pull: download rows the server changed since the last sync.
 // Conflicts: last write wins, but a local change that isn't uploaded yet is never overwritten.
 import { getDb, KEYS, TABLES, onLocalWrite } from './db.js'
+import { toServerRow } from './columns.js'
 
-const LOCAL_ONLY = ['dirty', 'rev', 'sync_error']
-const strip = (row) => Object.fromEntries(Object.entries(row).filter(([k]) => !LOCAL_ONLY.includes(k)))
 const keyOf = (table) => KEYS[table] ?? 'id'
 const OVERLAP_MS = 5000
 // Safari says "Load failed", Chrome "Failed to fetch": the network is down, not the row's fault.
@@ -37,14 +36,14 @@ async function push(remote) {
     const revs = new Map(rows.map((r) => [r[keyOf(table)], r.rev]))
     let results
     try {
-      results = [{ ok: await remote.push(table, rows.map(strip)), rows }]
+      results = [{ ok: await remote.push(table, rows.map((r) => toServerRow(table, r))), rows }]
     } catch (batchErr) {
       if (isNetworkError(batchErr)) throw batchErr // offline: stop, everything stays dirty
       // One bad row shouldn't block the rest: retry one by one and flag the real failures.
       results = []
       for (const row of rows) {
         try {
-          results.push({ ok: await remote.push(table, [strip(row)]), rows: [row] })
+          results.push({ ok: await remote.push(table, [toServerRow(table, row)]), rows: [row] })
         } catch (err) {
           if (isNetworkError(err)) throw err
           results.push({ err, rows: [row] })
@@ -113,6 +112,15 @@ export function syncNow(remote) {
   return running
 }
 
+// Rows rejected in an earlier session get one fresh attempt (the cause may have been fixed by an update).
+async function retryFailed() {
+  const db = getDb()
+  for (const t of TABLES) {
+    const failed = (await db[t].where('dirty').equals(1).toArray()).filter((r) => r.sync_error)
+    if (failed.length) await db[t].bulkPut(failed.map((r) => ({ ...r, sync_error: null })))
+  }
+}
+
 // Wires up the automatic triggers. Returns a cleanup function.
 export function startSync(remote, { interval = 60000 } = {}) {
   let timer = null
@@ -125,7 +133,7 @@ export function startSync(remote, { interval = 60000 } = {}) {
   window.addEventListener('offline', onOffline)
   document.addEventListener('visibilitychange', onVisible)
   const tick = setInterval(() => document.visibilityState === 'visible' && syncNow(remote), interval)
-  syncNow(remote)
+  retryFailed().then(() => syncNow(remote))
   return () => {
     offLocal()
     clearTimeout(timer)

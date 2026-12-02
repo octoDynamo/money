@@ -2,6 +2,7 @@
 import 'fake-indexeddb/auto'
 import { openDb, save, saveMany, remove, getDb } from '../src/lib/db.js'
 import { syncNow, getState } from '../src/lib/sync.js'
+import { COLUMNS } from '../src/lib/columns.js'
 
 Object.defineProperty(globalThis, 'navigator', { value: { onLine: true }, writable: true, configurable: true })
 let pass = 0, fail = 0
@@ -19,6 +20,8 @@ const remote = {
   async push(table, rows) {
     if (!online) throw new Error('Failed to fetch')
     for (const r of rows) {
+      const unknown = Object.keys(r).filter((k) => k !== 'updated_at' && !COLUMNS[table].includes(k))
+      if (unknown.length) throw new Error(`Could not find the '${unknown[0]}' column of '${table}'`)
       if (table === 'transactions' && !server.accounts.has(r.account_id)) throw new Error('foreign key violation')
       if (table === 'categories' && r.parent_id && !server.categories.has(r.parent_id)) throw new Error('parent missing')
       if (table === 'accounts' && [...server.accounts.values()].some((a) => a.id !== r.id && a.name === r.name && !a.deleted_at && !r.deleted_at)) throw new Error('duplicate name')
@@ -99,6 +102,12 @@ navigator.onLine = true
 await save('accounts', { name: 'After offline', type: 'cash' })
 await syncNow(remote)
 check('sync runs again after an offline early exit', [...server.accounts.values()].some((a) => a.name === 'After offline'))
+
+// 10. Regression: settings and keyword rules (tables without created_at) must upload.
+await save('settings', { user_id: 'u1-other-device', payday: 28 })
+await save('keyword_rules', { keyword: 'harira', category_id: sub.id })
+await syncNow(remote)
+check('settings + rules upload without unknown columns', getState().failed === 0 && server.settings.get('u1-other-device')?.payday === 28 && server.keyword_rules.has('harira'), JSON.stringify(getState()))
 
 console.log(`sync: ${pass} passed, ${fail} failed`)
 process.exit(fail ? 1 : 0)
