@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { supabase } from './lib/supabase'
 import { formatDh } from './lib/money'
 import { dayLabel } from './lib/dates'
+import { toneFor } from './lib/greeting'
 
 function fetchTransactions() {
   return supabase
@@ -28,11 +29,12 @@ function groupByDay(rows) {
 
 function describe(t) {
   if (t.type === 'transfer') {
-    return { title: 'Transfer', detail: `${t.account.name} → ${t.to_account.name}`, sign: '' }
+    return { title: 'Transfer', detail: `${t.account.name} → ${t.to_account.name}`, sign: '', glyph: '⇄', tone: 'neutral' }
   }
   const where = t.note ? `${t.note} · ${t.account.name}` : t.account.name
-  if (t.type === 'income') return { title: t.category?.name ?? 'Income', detail: where, sign: '+' }
-  return { title: t.category?.name ?? 'No category', detail: where, sign: '−' }
+  if (t.type === 'income') return { title: t.category?.name ?? 'Income', detail: where, sign: '+', glyph: '↓', tone: 'income' }
+  const title = t.category?.name ?? 'No category'
+  return { title, detail: where, sign: '−', glyph: title[0].toUpperCase(), tone: t.category ? toneFor(title) : 'neutral' }
 }
 
 export default function Transactions({ refreshKey, onEdit }) {
@@ -56,7 +58,7 @@ export default function Transactions({ refreshKey, onEdit }) {
 
   return (
     <section className="transactions">
-      <h2>Recent</h2>
+      <div className="section-head"><h2>Recent activity</h2></div>
       {rows.length === 0 ? (
         <p className="empty">Log your first expense with the + button.</p>
       ) : (
@@ -65,10 +67,11 @@ export default function Transactions({ refreshKey, onEdit }) {
             <h3>{dayLabel(day)}</h3>
             <ul className="tx-list">
               {items.map((t) => {
-                const { title, detail, sign } = describe(t)
+                const { title, detail, sign, glyph, tone } = describe(t)
                 return (
                   <li key={t.id}>
                     <button className="tx-row" onClick={() => onEdit(t)}>
+                      <span className={`avatar tone-${tone}`} aria-hidden="true">{glyph}</span>
                       <span className="tx-main">{title}<small>{detail}</small></span>
                       <span className={`tx-amount ${t.type}`}>{sign}{formatDh(t.amount)}</span>
                     </button>

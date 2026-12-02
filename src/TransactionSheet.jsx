@@ -121,6 +121,7 @@ export default function TransactionSheet({ ref, onSaved }) {
 
   return (
     <>
+      <div className="dock" aria-hidden="true" />
       <button className="fab" aria-label="Add transaction" onClick={() => open()}>+</button>
       <dialog ref={sheet} className="sheet" onClick={(e) => e.target === sheet.current && sheet.current.close()}>
         <form onSubmit={save}>
