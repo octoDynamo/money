@@ -1,20 +1,19 @@
-import { useEffect, useState } from 'react'
-import { supabase } from './lib/supabase'
+import { useLiveQuery } from 'dexie-react-hooks'
+import { getDb, live } from './lib/db'
 import { formatDh } from './lib/money'
 import { dayLabel } from './lib/dates'
 import { toneFor } from './lib/greeting'
 import { IncomeIcon, TransferIcon } from './icons'
+import { rootOf } from './lib/categories'
 
-function fetchTransactions() {
-  return supabase
-    .from('transactions')
-    .select(`id, type, amount, occurred_on, note, account_id, to_account_id, category_id,
-      account:accounts!transactions_account_id_user_id_fkey(name),
-      to_account:accounts!transactions_to_account_id_user_id_fkey(name),
-      category:categories(name)`)
-    .order('occurred_on', { ascending: false })
-    .order('created_at', { ascending: false })
-    .limit(50)
+async function recent(db) {
+  const [tx, accounts, categories] = await Promise.all([db.transactions.toArray(), db.accounts.toArray(), db.categories.toArray()])
+  const name = new Map(accounts.map((a) => [a.id, a.name]))
+  const rows = live(tx)
+    .sort((a, b) => b.occurred_on.localeCompare(a.occurred_on) || b.created_at.localeCompare(a.created_at))
+    .slice(0, 50)
+    .map((t) => ({ ...t, account: { name: name.get(t.account_id) ?? '?' }, to_account: t.to_account_id ? { name: name.get(t.to_account_id) ?? '?' } : null }))
+  return { rows, categories }
 }
 
 // Rows arrive sorted by date, so a new group starts whenever the date changes.
@@ -28,7 +27,7 @@ function groupByDay(rows) {
   return groups
 }
 
-function describe(t) {
+function describe(t, categories) {
   if (t.type === 'transfer') {
     return { title: 'Transfer', detail: `${t.account.name} → ${t.to_account.name}`, sign: '', icon: <TransferIcon size={18} />, tone: 'neutral' }
   }
@@ -36,28 +35,19 @@ function describe(t) {
   if (t.type === 'income') {
     return { title: t.category?.name ?? 'Income', detail: where, sign: '+', icon: <IncomeIcon size={18} />, tone: 'income' }
   }
-  const title = t.category?.name ?? 'No category'
-  return { title, detail: where, sign: '−', icon: title[0].toUpperCase(), tone: t.category ? toneFor(title) : 'neutral' }
+  const leaf = categories.find((c) => c.id === t.category_id)
+  const root = rootOf(t.category_id, categories)
+  const title = leaf?.name ?? 'No category'
+  const detail = root && root.id !== leaf.id ? `${root.name} · ${where}` : where
+  return { title, detail, sign: '−', icon: title[0].toUpperCase(), tone: root ? toneFor(root.name) : 'neutral' }
 }
 
-export default function Transactions({ refreshKey, onEdit }) {
-  const [rows, setRows] = useState(null)
-  const [error, setError] = useState(null)
+export default function Transactions({ onEdit }) {
+  const db = getDb()
+  const data = useLiveQuery(() => recent(db), [db])
 
-  useEffect(() => {
-    let active = true
-    fetchTransactions().then(({ data, error }) => {
-      if (!active) return
-      if (error) setError(error.message)
-      else setRows(data)
-    })
-    return () => {
-      active = false
-    }
-  }, [refreshKey])
-
-  if (error) return <p className="error" role="alert">{error}</p>
-  if (rows === null) return null
+  if (!data) return null
+  const { rows, categories } = data
 
   return (
     <section className="group-section">
@@ -70,7 +60,7 @@ export default function Transactions({ refreshKey, onEdit }) {
             <h3 className="group-header">{dayLabel(day)}</h3>
             <ul className="group">
               {items.map((t) => {
-                const { title, detail, sign, icon, tone } = describe(t)
+                const { title, detail, sign, icon, tone } = describe(t, categories)
                 return (
                   <li key={t.id} className="cell">
                     <button className="cell-button" onClick={() => onEdit(t)}>

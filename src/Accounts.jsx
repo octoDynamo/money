@@ -1,5 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
-import { supabase } from './lib/supabase'
+import { useRef, useState } from 'react'
+import { useLiveQuery } from 'dexie-react-hooks'
+import { getDb, live, save } from './lib/db'
+import { balances } from './lib/ledger'
 import { formatDh, splitDh, toCentimes } from './lib/money'
 import { useCountUp } from './lib/useCountUp'
 import { BankIcon, CashIcon, SavingsIcon } from './icons'
@@ -8,14 +10,6 @@ const TYPES = {
   bank: { label: 'Bank', Icon: BankIcon },
   cash: { label: 'Cash', Icon: CashIcon },
   savings: { label: 'Savings', Icon: SavingsIcon },
-}
-
-function fetchAccounts() {
-  return supabase
-    .from('account_balances')
-    .select('id, name, type, balance')
-    .eq('archived', false)
-    .order('name')
 }
 
 function BalanceCard({ accounts }) {
@@ -41,8 +35,9 @@ function BalanceCard({ accounts }) {
   )
 }
 
-export default function Accounts({ refreshKey }) {
-  const [accounts, setAccounts] = useState(null)
+export default function Accounts() {
+  const db = getDb()
+  const accounts = useLiveQuery(async () => balances(await db.accounts.toArray(), await db.transactions.toArray()), [db])
   const [name, setName] = useState('')
   const [type, setType] = useState('bank')
   const [opening, setOpening] = useState('')
@@ -51,44 +46,24 @@ export default function Accounts({ refreshKey }) {
   const [freshId, setFreshId] = useState(null)
   const sheet = useRef(null)
 
-  function apply({ data, error }) {
-    if (error) setError(error.message)
-    else setAccounts(data)
-  }
-
-  useEffect(() => {
-    let active = true
-    fetchAccounts().then((result) => {
-      if (active) apply(result)
-    })
-    return () => {
-      active = false
-    }
-  }, [refreshKey])
-
   async function addAccount(e) {
     e.preventDefault()
     const openingBalance = opening.trim() === '' ? 0 : toCentimes(opening)
     if (openingBalance === null) return setError('Enter an amount like 1500 or 1500,50.')
+    const clean = name.trim()
+    const existing = live(await db.accounts.toArray()).some((a) => a.name.toLowerCase() === clean.toLowerCase())
+    if (existing) return setError(`You already have an account named “${clean}”.`)
     setError(null)
     setSaving(true)
-    const { data, error } = await supabase
-      .from('accounts')
-      .insert({ name: name.trim(), type, opening_balance: openingBalance })
-      .select('id')
-      .single()
+    const saved = await save('accounts', { name: clean, type, opening_balance: openingBalance, archived: false })
     setSaving(false)
-    if (error) {
-      return setError(error.code === '23505' ? `You already have an account named “${name.trim()}”.` : error.message)
-    }
     setName('')
     setOpening('')
     sheet.current.close()
-    setFreshId(data.id)
-    apply(await fetchAccounts())
+    setFreshId(saved.id)
   }
 
-  if (accounts === null) return <div className="balance skeleton" aria-label="Loading" />
+  if (!accounts) return <div className="balance skeleton" aria-label="Loading" />
 
   return (
     <>

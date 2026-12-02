@@ -1,22 +1,23 @@
-import { useEffect, useMemo, useState } from 'react'
-import { supabase } from './lib/supabase'
+import { useMemo, useState } from 'react'
+import { useLiveQuery } from 'dexie-react-hooks'
+import { getDb, live } from './lib/db'
 import { formatDh, formatDhShort, splitDh } from './lib/money'
 import { cycleFor } from './lib/cycle'
 import { dayLabel } from './lib/dates'
 import { toneFor } from './lib/greeting'
 import { ChevronLeft, ChevronRight } from './icons'
+import { rootOf } from './lib/categories'
 
-function fetchCycle({ start, end }) {
-  return supabase
-    .from('transactions')
-    .select('type, amount, occurred_on, note, category:categories(name)')
-    .eq('status', 'confirmed')
-    .neq('type', 'transfer')
-    .gte('occurred_on', start)
-    .lte('occurred_on', end)
+async function cycleData(db, { start, end }) {
+  const [tx, categories] = await Promise.all([
+    db.transactions.where('occurred_on').between(start, end, true, true).toArray(),
+    db.categories.toArray(),
+  ])
+  const rows = live(tx).filter((t) => t.type !== 'transfer' && (!t.status || t.status === 'confirmed'))
+  return { rows, categories }
 }
 
-function summarize(rows, cycle) {
+function summarize({ rows, categories }, cycle) {
   const perDay = Object.fromEntries(cycle.days.map((d) => [d, 0]))
   const byCategory = new Map()
   let spent = 0
@@ -26,16 +27,21 @@ function summarize(rows, cycle) {
     if (t.type === 'income') { received += t.amount; continue }
     spent += t.amount
     perDay[t.occurred_on] += t.amount
-    const name = t.category?.name ?? 'No category'
-    const c = byCategory.get(name) ?? { name, amount: 0, count: 0 }
+    // Roll every expense up to its group; remember which sub it came from.
+    const root = rootOf(t.category_id, categories)
+    const key = root?.id ?? 'none'
+    const c = byCategory.get(key) ?? { id: key, name: root?.name ?? 'No category', amount: 0, count: 0, subs: new Map() }
     c.amount += t.amount
     c.count += 1
-    byCategory.set(name, c)
-    if (!biggest || t.amount > biggest.amount) biggest = t
+    const leaf = categories.find((k) => k.id === t.category_id)
+    const subName = leaf && leaf.id !== root?.id ? leaf.name : 'General'
+    c.subs.set(subName, (c.subs.get(subName) ?? 0) + t.amount)
+    byCategory.set(key, c)
+    if (!biggest || t.amount > biggest.amount) biggest = { ...t, categoryName: leaf ? leaf.name : 'No category' }
   }
   const elapsed = cycle.days.filter((d) => d <= cycle.today).length || cycle.days.length
-  const categories = [...byCategory.values()].sort((a, b) => b.amount - a.amount)
-  return { perDay, categories, spent, received, biggest, average: Math.round(spent / elapsed) }
+  const groups = [...byCategory.values()].sort((a, b) => b.amount - a.amount)
+  return { perDay, categories: groups, spent, received, biggest, average: Math.round(spent / elapsed) }
 }
 
 function DailyChart({ cycle, perDay, average, selected, onSelect }) {
@@ -72,34 +78,20 @@ function DailyChart({ cycle, perDay, average, selected, onSelect }) {
   )
 }
 
-export default function Insights({ refreshKey, payday }) {
+export default function Insights({ payday }) {
+  const db = getDb()
   const [offset, setOffset] = useState(0)
-  const [rows, setRows] = useState(null)
-  const [error, setError] = useState(null)
   const [selected, setSelected] = useState(null)
+  const [open, setOpen] = useState(() => new Set())
   const cycle = useMemo(() => cycleFor(payday, offset), [payday, offset])
-
-  useEffect(() => {
-    let active = true
-    fetchCycle(cycle).then(({ data, error }) => {
-      if (!active) return
-      if (error) setError(error.message)
-      else setRows(data)
-    })
-    return () => {
-      active = false
-    }
-  }, [cycle, refreshKey])
+  const data = useLiveQuery(() => cycleData(db, cycle), [db, cycle])
 
   function move(step) {
-    setRows(null)
     setSelected(null)
     setOffset((o) => o + step)
   }
 
-  if (error) return <p className="error" role="alert">{error}</p>
-
-  const s = rows && summarize(rows, cycle)
+  const s = data && summarize(data, cycle)
   const headline = selected ? s.perDay[selected] : s?.spent ?? 0
   const { whole, cents } = splitDh(headline)
 
@@ -136,13 +128,29 @@ export default function Insights({ refreshKey, payday }) {
               <ul className="group">
                 {s.categories.map((c) => {
                   const share = c.amount / s.spent
-                  const tone = c.name === 'No category' ? 'neutral' : toneFor(c.name)
+                  const tone = c.id === 'none' ? 'neutral' : toneFor(c.name)
+                  const expandable = c.subs.size > 1 || !c.subs.has('General')
+                  const isOpen = open.has(c.id)
+                  const toggle = () => setOpen((o) => { const n = new Set(o); if (n.has(c.id)) n.delete(c.id); else n.add(c.id); return n })
                   return (
-                    <li key={c.name} className="cell category">
-                      <span className={`squircle tone-${tone}`} aria-hidden="true">{c.name[0].toUpperCase()}</span>
-                      <span className="cell-text">{c.name}<small>{c.count} {c.count === 1 ? 'expense' : 'expenses'} · {Math.round(share * 100)} %</small></span>
-                      <span className="cell-value">{formatDh(c.amount)}</span>
-                      <span className="meter"><span className={`tone-${tone}`} style={{ '--share': share }} /></span>
+                    <li key={c.id} className="cell category">
+                      <button className="category-row" onClick={expandable ? toggle : undefined} aria-expanded={expandable ? isOpen : undefined} disabled={!expandable}>
+                        <span className={`squircle tone-${tone}`} aria-hidden="true">{c.name[0].toUpperCase()}</span>
+                        <span className="cell-text">{c.name}<small>{c.count} {c.count === 1 ? 'expense' : 'expenses'} · {Math.round(share * 100)} %</small></span>
+                        <span className="cell-value">{formatDh(c.amount)}{expandable && <ChevronRight size={16} className={`disclosure${isOpen ? ' open' : ''}`} />}</span>
+                        <span className="meter"><span className={`tone-${tone}`} style={{ '--share': share }} /></span>
+                      </button>
+                      {isOpen && (
+                        <ul className="subs">
+                          {[...c.subs].sort((a, b) => b[1] - a[1]).map(([name, amount]) => (
+                            <li key={name}>
+                              <span>{name}</span>
+                              <span className="sub-share">{Math.round((amount / c.amount) * 100)} %</span>
+                              <span className="cell-value">{formatDh(amount)}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
                     </li>
                   )
                 })}
@@ -155,7 +163,7 @@ export default function Insights({ refreshKey, payday }) {
               <h2 className="group-title">Highlights</h2>
               <ul className="group">
                 <li className="cell">
-                  <span className="cell-text">Biggest expense<small>{s.biggest.category?.name ?? 'No category'}{s.biggest.note ? ` · ${s.biggest.note}` : ''} · {dayLabel(s.biggest.occurred_on)}</small></span>
+                  <span className="cell-text">Biggest expense<small>{s.biggest.categoryName}{s.biggest.note ? ` · ${s.biggest.note}` : ''} · {dayLabel(s.biggest.occurred_on)}</small></span>
                   <span className="cell-value">{formatDh(s.biggest.amount)}</span>
                 </li>
                 <li className="cell">
