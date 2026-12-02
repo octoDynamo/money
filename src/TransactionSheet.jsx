@@ -1,5 +1,6 @@
 import { useImperativeHandle, useRef, useState } from 'react'
-import { getDb, live, remove as removeRow, save as saveRow, saveMany } from './lib/db'
+import { getDb, live, save as saveRow, saveMany } from './lib/db'
+import { undoable } from './lib/undo'
 import { byName } from './lib/ledger'
 import { toCentimes } from './lib/money'
 import { todayISO } from './lib/dates'
@@ -40,13 +41,12 @@ export default function TransactionSheet({ ref, onSaved }) {
   const [note, setNote] = useState('')
   const [error, setError] = useState(null)
   const [saving, setSaving] = useState(false)
-  const [confirmDelete, setConfirmDelete] = useState(false)
   const [quick, setQuick] = useState('')
   const [drafts, setDrafts] = useState([])
   const [rules, setRules] = useState(new Map())
   const quickVersion = useRef(0)
 
-  async function open(tx = null) {
+  async function open(tx = null, quickText = null) {
     setEditingId(tx?.id ?? null)
     setType(tx?.type ?? 'expense')
     setAmount(tx ? centsToInput(tx.amount) : '')
@@ -56,7 +56,6 @@ export default function TransactionSheet({ ref, onSaved }) {
     setDate(tx?.occurred_on ?? todayISO())
     setNote(tx?.note ?? '')
     setError(null)
-    setConfirmDelete(false)
     setQuick('')
     setDrafts([])
     sheet.current.showModal()
@@ -67,11 +66,13 @@ export default function TransactionSheet({ ref, onSaved }) {
     const acc = { data: byName(await db.accounts.toArray()).filter((a) => !a.archived) }
     setAccounts(acc.data)
     setCategories(byName(await db.categories.toArray()))
-    setRules(new Map(live(await db.keyword_rules.toArray()).map((r) => [r.keyword, r.category_id])))
+    const learned = new Map(live(await db.keyword_rules.toArray()).map((r) => [r.keyword, r.category_id]))
+    setRules(learned)
     const last = readLastAccount()
     const from = tx?.account_id ?? (acc.data.some((a) => a.id === last) ? last : (acc.data[0]?.id ?? ''))
     setAccountId(from)
     setToAccountId(tx?.to_account_id ?? (acc.data.find((a) => a.id !== from)?.id ?? ''))
+    if (quickText) onQuick(quickText, { accounts: acc.data, categories: byName(await db.categories.toArray()), rules: learned, accountId: from })
   }
 
   useImperativeHandle(ref, () => ({ open }))
@@ -88,11 +89,12 @@ export default function TransactionSheet({ ref, onSaved }) {
     return data.id
   }
 
-  function onQuick(text) {
+  // ctx lets open() parse a deep-linked sentence before the state updates above have landed.
+  function onQuick(text, ctx = { accounts, categories, rules, accountId }) {
     setQuick(text)
     setError(null)
     const version = ++quickVersion.current
-    const items = parse(text, { accounts, categories, rules, defaultAccountId: accountId || null })
+    const items = parse(text, { accounts: ctx.accounts, categories: ctx.categories, rules: ctx.rules, defaultAccountId: ctx.accountId || null })
     setDrafts(items.map((it) => ({
       ...it,
       note: it.note ?? '',
@@ -200,7 +202,8 @@ export default function TransactionSheet({ ref, onSaved }) {
         occurred_on: date,
         note: note.trim() || null,
       }
-      await saveRow('transactions', editingId ? { ...row, id: editingId } : { ...row, status: 'confirmed', source: 'manual' })
+      // Saving an entry that was waiting for review (from Siri) confirms it.
+      await saveRow('transactions', editingId ? { ...row, id: editingId, status: 'confirmed' } : { ...row, status: 'confirmed', source: 'manual' })
       if (!editingId) saveLastAccount(accountId)
       finish()
     } catch (err) {
@@ -211,10 +214,10 @@ export default function TransactionSheet({ ref, onSaved }) {
   }
 
   async function remove() {
-    if (!confirmDelete) return setConfirmDelete(true)
-    setSaving(true)
-    await removeRow('transactions', editingId)
-    setSaving(false)
+    await undoable('Transaction deleted', async (remember) => {
+      await remember('transactions', editingId)
+      await saveRow('transactions', { id: editingId, deleted_at: new Date().toISOString() })
+    })
     finish()
   }
 
@@ -326,9 +329,7 @@ export default function TransactionSheet({ ref, onSaved }) {
         {editingId && (
           <ul className="group">
             <li className="cell">
-              <button type="button" className={`cell-action destructive${confirmDelete ? ' armed' : ''}`} onClick={remove} disabled={saving}>
-                {confirmDelete ? 'Tap Again to Delete' : 'Delete Transaction'}
-              </button>
+              <button type="button" className="cell-action destructive" onClick={remove} disabled={saving}>Delete Transaction</button>
             </li>
           </ul>
         )}

@@ -1,7 +1,7 @@
 // Sync engine tests: fake IndexedDB + an in-memory "server" with server-set timestamps and constraints.
 import 'fake-indexeddb/auto'
 import { openDb, save, saveMany, remove, getDb } from '../src/lib/db.js'
-import { syncNow, getState } from '../src/lib/sync.js'
+import { syncNow, getState, resetSchemaCheck } from '../src/lib/sync.js'
 import { COLUMNS } from '../src/lib/columns.js'
 
 Object.defineProperty(globalThis, 'navigator', { value: { onLine: true }, writable: true, configurable: true })
@@ -9,10 +9,12 @@ let pass = 0, fail = 0
 const check = (name, ok, extra = '') => { if (ok) pass++; else { fail++; console.log('FAIL', name, extra) } }
 
 let clock = 0
-const server = { categories: new Map(), accounts: new Map(), transactions: new Map(), keyword_rules: new Map(), settings: new Map() }
+const server = { categories: new Map(), accounts: new Map(), goals: new Map(), recurring: new Map(), transactions: new Map(), keyword_rules: new Map(), settings: new Map() }
+let schema = 7
 const keyOf = { keyword_rules: 'keyword', settings: 'user_id' }
 let online = true
 const remote = {
+  async schemaVersion() { return schema },
   async pull(table, since) {
     if (!online) throw new Error('Failed to fetch')
     return [...server[table].values()].filter((r) => !since || r.updated_at > since).sort((a, b) => a.updated_at.localeCompare(b.updated_at))
@@ -108,6 +110,26 @@ await save('settings', { user_id: 'u1-other-device', payday: 28 })
 await save('keyword_rules', { keyword: 'harira', category_id: sub.id })
 await syncNow(remote)
 check('settings + rules upload without unknown columns', getState().failed === 0 && server.settings.get('u1-other-device')?.payday === 28 && server.keyword_rules.has('harira'), JSON.stringify(getState()))
+
+// 11. An older database blocks sync (nothing pushed) until the migration runs.
+schema = 6
+resetSchemaCheck()
+await save('accounts', { name: 'Blocked until migration', type: 'cash' })
+await syncNow(remote)
+check('old schema blocks sync', getState().status === 'schema' && ![...server.accounts.values()].some((a) => a.name === 'Blocked until migration'), JSON.stringify(getState()))
+schema = 7
+await syncNow(remote)
+check('sync resumes after migration', [...server.accounts.values()].some((a) => a.name === 'Blocked until migration'))
+
+// 12. Goals and recurring sync before the transactions that point to them.
+const goal = await save('goals', { name: 'Laptop', target_amount: 800000, account_id: cash.id })
+const rec = await save('recurring', { name: 'Loyer', type: 'expense', amount: 350000, account_id: cash.id, day_of_month: 1, active: true })
+await save('transactions', { type: 'transfer', amount: 1000, account_id: cash.id, to_account_id: 'remote-1', goal_id: goal.id, recurring_id: rec.id, occurred_on: '2026-12-02' })
+await syncNow(remote)
+check('goals + recurring + linked tx synced', server.goals.has(goal.id) && server.recurring.has(rec.id) && getState().failed <= 1, JSON.stringify(getState()))
+
+// 13. A device marks itself as having downloaded once a sync completes (recurring posting waits for it).
+check('pulled-once flag set after sync', !!(await getDb().meta.get('pulled-once')))
 
 console.log(`sync: ${pass} passed, ${fail} failed`)
 process.exit(fail ? 1 : 0)

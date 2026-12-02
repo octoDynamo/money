@@ -7,6 +7,15 @@ const PAGE = 1000
 const TIMEOUT_MS = 15000 // a request on a dead mobile connection can hang forever without this
 
 export const remote = {
+  // Version of the database schema (schema_meta), 0 if the table doesn't exist yet.
+  async schemaVersion() {
+    const { data, error } = await supabase.from('schema_meta').select('version').maybeSingle().abortSignal(AbortSignal.timeout(TIMEOUT_MS))
+    if (error) {
+      if (['42P01', 'PGRST205'].includes(error.code)) return 0 // table missing = migration not run
+      throw new Error(error.message)
+    }
+    return data?.version ?? 0
+  },
   async pull(table, since) {
     const all = []
     for (let from = 0; ; from += PAGE) {

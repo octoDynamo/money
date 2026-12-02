@@ -1,4 +1,4 @@
-import { toISODate } from './dates'
+import { toISODate } from './dates.js'
 
 const daysIn = (y, m) => new Date(y, m + 1, 0).getDate()
 

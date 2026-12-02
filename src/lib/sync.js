@@ -6,6 +6,8 @@ import { toServerRow } from './columns.js'
 
 const keyOf = (table) => KEYS[table] ?? 'id'
 const OVERLAP_MS = 5000
+// The database must be at least this version. Bump it with every migration the app depends on.
+export const REQUIRED_SCHEMA = 7
 // Safari says "Load failed", Chrome "Failed to fetch": the network is down, not the row's fault.
 const isNetworkError = (err) => /load failed|failed to fetch|networkerror|network request failed|timeout|timed out|abort/i.test(err?.message ?? '') // re-read a few seconds back, in case a row committed out of order
 
@@ -86,6 +88,7 @@ async function pull(remote) {
 
 let running = null
 let again = false
+let schemaOk = false
 
 // Runs push then pull. Calls made while a sync is running are merged into one follow-up run.
 export function syncNow(remote) {
@@ -96,11 +99,22 @@ export function syncNow(remote) {
       if (typeof navigator !== 'undefined' && navigator.onLine === false) { set({ status: 'offline' }); break }
       set({ status: 'syncing', error: null })
       try {
+        if (!schemaOk) {
+          const version = await remote.schemaVersion()
+          if (version < REQUIRED_SCHEMA) {
+            // Never push or pull against an older database: it would fail or lose fields.
+            set({ status: 'schema', error: `Your database is at version ${version}, this app needs ${REQUIRED_SCHEMA}. Run the latest migration in Supabase.` })
+            break
+          }
+          schemaOk = true
+        }
         await push(remote)
         await pull(remote)
+        await getDb().meta.put({ key: 'pulled-once', value: true }) // this device has seen the server's data
         set({ status: 'idle', lastSync: new Date().toISOString() })
       } catch (err) {
         set({ status: isNetworkError(err) || navigator?.onLine === false ? 'offline' : 'error', error: err.message })
+        if (!isNetworkError(err)) schemaOk = false // re-check the schema next time in case that was the cause
       }
       await countPending()
     } while (again)
@@ -120,6 +134,9 @@ async function retryFailed() {
     if (failed.length) await db[t].bulkPut(failed.map((r) => ({ ...r, sync_error: null })))
   }
 }
+
+// For tests: forget the schema check result.
+export const resetSchemaCheck = () => { schemaOk = false }
 
 // Wires up the automatic triggers. Returns a cleanup function.
 export function startSync(remote, { interval = 60000 } = {}) {

@@ -1,7 +1,7 @@
 // The phone's own database (IndexedDB via Dexie). The UI only ever reads and writes here.
 import Dexie from 'dexie'
 
-export const TABLES = ['categories', 'accounts', 'transactions', 'keyword_rules', 'settings'] // push order
+export const TABLES = ['categories', 'accounts', 'goals', 'recurring', 'transactions', 'keyword_rules', 'settings'] // push order: parents before rows that point to them
 export const KEYS = { keyword_rules: 'keyword', settings: 'user_id' } // primary key if not "id"
 
 let db = null
@@ -22,6 +22,8 @@ export function openDb(uid) {
     settings: 'user_id, dirty',
     meta: 'key',
   })
+  // v2 (schema 7): recurring charges and savings goals. Existing data is kept; Dexie upgrades in place.
+  db.version(2).stores({ recurring: 'id, dirty', goals: 'id, dirty' })
   return db
 }
 

@@ -7,13 +7,15 @@ import { dayLabel } from './lib/dates'
 import { toneFor } from './lib/greeting'
 import { ChevronLeft, ChevronRight } from './icons'
 import { rootOf } from './lib/categories'
+import Budgets from './Budgets'
 
 async function cycleData(db, { start, end }) {
   const [tx, categories] = await Promise.all([
     db.transactions.where('occurred_on').between(start, end, true, true).toArray(),
     db.categories.toArray(),
   ])
-  const rows = live(tx).filter((t) => t.type !== 'transfer' && (!t.status || t.status === 'confirmed'))
+  // Entries waiting for review (Siri) count: their amount is known, only the category is a guess.
+  const rows = live(tx).filter((t) => t.type !== 'transfer')
   return { rows, categories }
 }
 
@@ -78,7 +80,7 @@ function DailyChart({ cycle, perDay, average, selected, onSelect }) {
   )
 }
 
-export default function Insights({ payday }) {
+export default function Insights({ payday, onEditBudgets }) {
   const db = getDb()
   const [offset, setOffset] = useState(0)
   const [selected, setSelected] = useState(null)
@@ -119,6 +121,8 @@ export default function Insights({ payday }) {
             <li><small>Spent</small><strong>{formatDhShort(s.spent)}</strong></li>
             <li><small>Net</small><strong className={s.received - s.spent < 0 ? 'negative' : undefined}>{formatDhShort(s.received - s.spent)}</strong></li>
           </ul>
+
+          <Budgets categories={data.categories} expenses={data.rows.filter((t) => t.type === 'expense')} onEdit={onEditBudgets} />
 
           <section className="group-section">
             <h2 className="group-title">Categories</h2>
