@@ -71,10 +71,18 @@ Deno.serve(async (req) => {
       for (const u of users) results.push(await alertUser(u))
       return json({ users: users.length, results })
     }
-    // Otherwise: a signed-in user asking for a test notification.
+    // Otherwise: a signed-in user, pushing only to their own devices.
     const token = req.headers.get('authorization')?.replace('Bearer ', '') ?? ''
     const { data: { user } } = await db.auth.getUser(token)
     if (!user) return json({ error: 'Not signed in' }, 401)
+    const body = await req.json().catch(() => ({}))
+    // The laptop advisor: a report or a risky-purchase verdict.
+    if (body?.advisor) {
+      const title = String(body.advisor.title ?? '').trim().slice(0, 80)
+      const text = String(body.advisor.body ?? '').trim().slice(0, 200)
+      if (!title || !text) return json({ error: 'advisor needs a title and a body' }, 400)
+      return json({ sent: await send(user.id, { title, body: text, tag: `advisor:${String(body.advisor.tag ?? title).slice(0, 60)}` }) })
+    }
     const sent = await send(user.id, { title: 'Flouss notifications are on', body: 'You’ll get budget, recurring and low-balance alerts here.', tag: 'test' })
     return json({ sent })
   } catch (err) {

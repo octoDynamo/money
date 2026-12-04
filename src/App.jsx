@@ -17,6 +17,7 @@ import ManageRecurring from './ManageRecurring'
 import Goals from './Goals'
 import Notifications from './Notifications'
 import Siri from './Siri'
+import Advisor from './Advisor'
 import { greeting } from './lib/greeting'
 import * as smart from './lib/smart'
 import { loadExamples } from './lib/examples'
@@ -29,7 +30,7 @@ import { postRecurring } from './lib/autopost'
 import { ChevronRight } from './icons'
 
 const MENU = [
-  ['accounts', 'Accounts'], ['categories', 'Categories & Budgets'], ['recurring', 'Recurring'],
+  ['advisor', 'Advisor'], ['accounts', 'Accounts'], ['categories', 'Categories & Budgets'], ['recurring', 'Recurring'],
   ['goals', 'Savings Goals'], ['notifications', 'Notifications'], ['siri', 'Siri Shortcut'],
 ]
 
@@ -129,6 +130,7 @@ export default function App() {
     goals: <Goals onBack={back} />,
     notifications: <Notifications onBack={back} userId={userId} />,
     siri: <Siri onBack={back} userId={userId} />,
+    advisor: <Advisor onBack={back} onEdit={edit} />,
   }
 
   return (
@@ -151,7 +153,7 @@ export default function App() {
               <Transactions onEdit={edit} onSeeAll={() => go('activity')} />
             </>
           ) : (
-            <Insights payday={payday} onEditBudgets={() => go('categories')} />
+            <Insights payday={payday} onEditBudgets={() => go('categories')} onAdvisor={() => go('advisor')} />
           )}
         </>
       )}

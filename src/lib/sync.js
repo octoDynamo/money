@@ -7,7 +7,7 @@ import { toServerRow } from './columns.js'
 const keyOf = (table) => KEYS[table] ?? 'id'
 const OVERLAP_MS = 5000
 // The database must be at least this version. Bump it with every migration the app depends on.
-export const REQUIRED_SCHEMA = 7
+export const REQUIRED_SCHEMA = 8
 // Safari says "Load failed", Chrome "Failed to fetch": the network is down, not the row's fault.
 const isNetworkError = (err) => /load failed|failed to fetch|networkerror|network request failed|timeout|timed out|abort/i.test(err?.message ?? '') // re-read a few seconds back, in case a row committed out of order
 

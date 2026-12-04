@@ -11,6 +11,7 @@ export const COLUMNS = {
   goals: ['id', 'user_id', 'name', 'target_amount', 'account_id', 'target_date', 'created_at', 'deleted_at'],
   keyword_rules: ['user_id', 'keyword', 'category_id', 'deleted_at'],
   settings: ['user_id', 'payday', 'low_balance_alert', 'deleted_at'],
+  advisor_messages: ['id', 'user_id', 'role', 'kind', 'body', 'reply_to', 'transaction_id', 'verdict', 'status', 'created_at', 'deleted_at'],
 }
 
 export const toServerRow = (table, row) =>

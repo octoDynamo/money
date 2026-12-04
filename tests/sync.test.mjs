@@ -9,8 +9,8 @@ let pass = 0, fail = 0
 const check = (name, ok, extra = '') => { if (ok) pass++; else { fail++; console.log('FAIL', name, extra) } }
 
 let clock = 0
-const server = { categories: new Map(), accounts: new Map(), goals: new Map(), recurring: new Map(), transactions: new Map(), keyword_rules: new Map(), settings: new Map() }
-let schema = 7
+const server = { categories: new Map(), accounts: new Map(), goals: new Map(), recurring: new Map(), transactions: new Map(), keyword_rules: new Map(), settings: new Map(), advisor_messages: new Map() }
+let schema = 8
 const keyOf = { keyword_rules: 'keyword', settings: 'user_id' }
 let online = true
 const remote = {
@@ -112,12 +112,12 @@ await syncNow(remote)
 check('settings + rules upload without unknown columns', getState().failed === 0 && server.settings.get('u1-other-device')?.payday === 28 && server.keyword_rules.has('harira'), JSON.stringify(getState()))
 
 // 11. An older database blocks sync (nothing pushed) until the migration runs.
-schema = 6
+schema = 7
 resetSchemaCheck()
 await save('accounts', { name: 'Blocked until migration', type: 'cash' })
 await syncNow(remote)
 check('old schema blocks sync', getState().status === 'schema' && ![...server.accounts.values()].some((a) => a.name === 'Blocked until migration'), JSON.stringify(getState()))
-schema = 7
+schema = 8
 await syncNow(remote)
 check('sync resumes after migration', [...server.accounts.values()].some((a) => a.name === 'Blocked until migration'))
 
@@ -130,6 +130,15 @@ check('goals + recurring + linked tx synced', server.goals.has(goal.id) && serve
 
 // 13. A device marks itself as having downloaded once a sync completes (recurring posting waits for it).
 check('pulled-once flag set after sync', !!(await getDb().meta.get('pulled-once')))
+
+// 13. Advisor: a question asked offline syncs up; the laptop's reply syncs down.
+const question = await save('advisor_messages', { role: 'user', kind: 'chat', body: 'Can I afford a trip?', status: 'queued' })
+await syncNow(remote)
+check('question uploaded, local bookkeeping stripped', server.advisor_messages.get(question.id)?.status === 'queued' && !('dirty' in server.advisor_messages.get(question.id)))
+server.advisor_messages.set(question.id, { ...server.advisor_messages.get(question.id), status: 'answered', updated_at: new Date(Date.now() + 60000).toISOString() })
+server.advisor_messages.set('reply-1', { id: 'reply-1', user_id: 'u', role: 'advisor', kind: 'chat', body: 'Yes, if…', reply_to: question.id, created_at: 'x', updated_at: new Date(Date.now() + 60000).toISOString(), deleted_at: null })
+await syncNow(remote)
+check('reply + answered status pulled', (await getDb().advisor_messages.get('reply-1'))?.body === 'Yes, if…' && (await getDb().advisor_messages.get(question.id)).status === 'answered')
 
 console.log(`sync: ${pass} passed, ${fail} failed`)
 process.exit(fail ? 1 : 0)

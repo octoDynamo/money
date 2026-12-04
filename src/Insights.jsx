@@ -8,6 +8,7 @@ import { toneFor } from './lib/greeting'
 import { ChevronLeft, ChevronRight } from './icons'
 import { rootOf } from './lib/categories'
 import Budgets from './Budgets'
+import { AdvisorCard } from './Advisor'
 
 async function cycleData(db, { start, end }) {
   const [tx, categories] = await Promise.all([
@@ -80,7 +81,7 @@ function DailyChart({ cycle, perDay, average, selected, onSelect }) {
   )
 }
 
-export default function Insights({ payday, onEditBudgets }) {
+export default function Insights({ payday, onEditBudgets, onAdvisor }) {
   const db = getDb()
   const [offset, setOffset] = useState(0)
   const [selected, setSelected] = useState(null)
@@ -121,6 +122,8 @@ export default function Insights({ payday, onEditBudgets }) {
             <li><small>Spent</small><strong>{formatDhShort(s.spent)}</strong></li>
             <li><small>Net</small><strong className={s.received - s.spent < 0 ? 'negative' : undefined}>{formatDhShort(s.received - s.spent)}</strong></li>
           </ul>
+
+          <AdvisorCard onOpen={onAdvisor} />
 
           <Budgets categories={data.categories} expenses={data.rows.filter((t) => t.type === 'expense')} onEdit={onEditBudgets} />
 
