@@ -5,8 +5,10 @@ import Page from './Page'
 import { getDb, live, remove } from './lib/db'
 import { ask, plain, splitReport, VERDICTS } from './lib/advisor'
 import { formatDh } from './lib/money'
+import { LOCAL } from './lib/platform'
+import { QUESTIONS } from './lib/advice'
 
-const SUGGESTIONS = ['Where does my money go this cycle?', 'Can I afford a 2 000 MAD purchase this week?', 'How can I reach my goals faster?']
+const SUGGESTIONS = LOCAL ? QUESTIONS.map((q) => q.label) : ['Where does my money go this cycle?', 'Can I afford a 2 000 MAD purchase this week?', 'How can I reach my goals faster?']
 const when = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 
 function useMessages() {
@@ -22,7 +24,7 @@ function Message({ m, reply, tx, onOpenTx }) {
     return (
       <div className="msg-row mine">
         <p className="bubble mine">{m.body}</p>
-        {m.status === 'queued' && !reply && <small className="msg-state">Waiting for your laptop…</small>}
+        {m.status === 'queued' && !reply && <small className="msg-state">{LOCAL ? 'Working it out…' : 'Waiting for your laptop…'}</small>}
         {m.status === 'failed' && <small className="msg-state error">The advisor couldn’t answer this one. <button className="link" onClick={() => { ask(m.body); remove('advisor_messages', m.id) }}>Ask again</button></small>}
       </div>
     )
@@ -62,7 +64,9 @@ export default function Advisor({ onBack, onEdit }) {
     <Page title="Advisor" onBack={onBack}>
       {data && count === 0 && (
         <div className="advisor-empty">
-          <p className="group-footer">Ask anything about your money. Your laptop answers with a local model when it’s on, and checks big purchases and writes a report after payday and on Sundays.</p>
+          <p className="group-footer">{LOCAL
+            ? 'Ask about your money: every answer is worked out from your own numbers, on this phone. It also checks big purchases and writes a report after payday and on Sundays.'
+            : 'Ask anything about your money. Your laptop answers with a local model when it’s on, and checks big purchases and writes a report after payday and on Sundays.'}</p>
           {SUGGESTIONS.map((s) => <button key={s} className="pill ghost suggestion" onClick={() => send(null, s)}>{s}</button>)}
         </div>
       )}
@@ -73,7 +77,12 @@ export default function Advisor({ onBack, onEdit }) {
             <Message m={m} reply={replies.get(m.id)} tx={data.tx.get(m.transaction_id)} onOpenTx={onEdit} />
           </div>
         ))}
-        <div ref={end} />
+        {LOCAL && count > 0 && (
+          <div className="advisor-chips">
+            {SUGGESTIONS.map((s) => <button key={s} className="pill ghost suggestion" onClick={() => send(null, s)}>{s}</button>)}
+          </div>
+        )}
+        <div ref={end} className="conversation-end" />
       </div>
       {/* Rendered into <body>: the page's entrance animation uses a transform, which would make
           position: fixed relative to the page instead of the screen. */}

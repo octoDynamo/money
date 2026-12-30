@@ -3,7 +3,7 @@
 // column makes Supabase reject the whole upload, so only these are sent.
 export const COLUMNS = {
   accounts: ['id', 'user_id', 'name', 'type', 'opening_balance', 'archived', 'created_at', 'deleted_at'],
-  categories: ['id', 'user_id', 'name', 'description', 'monthly_budget', 'parent_id', 'created_at', 'deleted_at'],
+  categories: ['id', 'user_id', 'name', 'description', 'monthly_budget', 'parent_id', 'fixed', 'created_at', 'deleted_at'],
   transactions: ['id', 'user_id', 'type', 'amount', 'account_id', 'to_account_id', 'category_id', 'occurred_on',
     'note', 'raw_text', 'status', 'source', 'confidence', 'recurring_id', 'goal_id', 'created_at', 'deleted_at'],
   recurring: ['id', 'user_id', 'name', 'type', 'amount', 'account_id', 'category_id', 'day_of_month', 'starts_on', 'active',

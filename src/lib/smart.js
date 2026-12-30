@@ -1,6 +1,7 @@
 // On-device "smart categories": an embedding model + nearest-neighbour vote over your own history.
 // Opt-in (the model is a one-time download), cached by the browser, and your text never leaves the phone.
 import { rank } from './knn'
+import { LOCAL } from './platform'
 
 const MODEL = { id: 'Xenova/multilingual-e5-small', prefix: 'query: ', minSimilarity: 0.82, approxMB: 130 }
 const KEY = 'smartCategories'
@@ -14,7 +15,8 @@ let examples = [] // [{ text, categoryId, vec }]
 const vectorCache = new Map() // text -> vector
 
 function readEnabled() {
-  try { return localStorage.getItem(KEY) === 'on' } catch { return false }
+  // Android app: the model is built in, so it's on unless you turned it off.
+  try { const v = localStorage.getItem(KEY); return LOCAL ? v !== 'off' : v === 'on' } catch { return LOCAL }
 }
 function set(patch) {
   state = { ...state, ...patch }

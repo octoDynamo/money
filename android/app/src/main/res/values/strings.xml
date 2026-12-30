@@ -1,0 +1,9 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Flouss</string>
+    <string name="title_activity_main">Flouss</string>
+    <string name="package_name">app.flouss.local</string>
+    <string name="custom_url_scheme">app.flouss.local</string>
+    <string name="shortcut_quick_add_short">Quick Add</string>
+    <string name="shortcut_quick_add_long">Quick Add expenses</string>
+</resources>

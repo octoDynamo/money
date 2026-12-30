@@ -1,4 +1,4 @@
-import { budgetStatus, dueDates, occurrenceId, dueOccurrences, project, goalProgress } from '../src/lib/planning.js'
+import { budgetStatus, dueDates, occurrenceId, dueOccurrences, project, goalProgress, fixedCategories, isEveryday, fixedReserve, dailyAllowance, planCycle } from '../src/lib/planning.js'
 let pass = 0, fail = 0
 const check = (name, ok, extra = '') => { if (ok) pass++; else { fail++; console.log('FAIL', name, extra) } }
 
@@ -47,6 +47,45 @@ const gt = [{ type: 'transfer', amount: 300000, account_id: 'cih', to_account_id
   { type: 'transfer', amount: 777, account_id: 'cih', to_account_id: 'ep', goal_id: 'other' }]
 const gp = goalProgress(goal, gt, '2026-12-02')
 check('goal progress', gp.saved === 250000 && gp.left === 550000 && gp.perMonth === 91667 && !gp.done, JSON.stringify(gp))
+
+// ---- Fixed costs: left out of daily averages; their usual amount set aside until paid -------------
+const fc = [{ id: 'home', name: 'Logement', parent_id: null, fixed: true }, { id: 'water', name: 'Eau', parent_id: 'home' },
+  { id: 'food', name: 'Food', parent_id: null }, { id: 'gone', name: 'Gone', parent_id: null, fixed: true, deleted_at: 'x' }]
+const fixedSet = fixedCategories(fc)
+check('fixed: group + its subs, not deleted', fixedSet.has('home') && fixedSet.has('water') && !fixedSet.has('food') && !fixedSet.has('gone'))
+check('everyday excludes fixed and recurring', isEveryday({ type: 'expense', category_id: 'food' }, fixedSet)
+  && !isEveryday({ type: 'expense', category_id: 'water' }, fixedSet) && !isEveryday({ type: 'expense', category_id: 'food', source: 'recurring' }, fixedSet)
+  && !isEveryday({ type: 'income', category_id: 'food' }, fixedSet))
+
+const ftx = [
+  { type: 'expense', amount: 300000, category_id: 'home', occurred_on: '2026-09-05' },
+  { type: 'expense', amount: 300000, category_id: 'home', occurred_on: '2026-10-05' },
+  { type: 'expense', amount: 300000, category_id: 'home', occurred_on: '2026-11-05' },
+  { type: 'expense', amount: 20000, category_id: 'water', occurred_on: '2026-11-20' },
+  ...Array.from({ length: 30 }, (_, i) => ({ type: 'expense', amount: 1000, category_id: 'food', occurred_on: `2026-11-${String(i + 1).padStart(2, '0')}` })),
+]
+const cyc = (start, end) => ({ start, end })
+const cycles = { current: cyc('2026-12-01', '2026-12-31'), past: [cyc('2026-11-01', '2026-11-30'), cyc('2026-10-01', '2026-10-31'), cyc('2026-09-01', '2026-09-30')] }
+const r1 = fixedReserve({ transactions: ftx, categories: fc, recurring: [], cycles, today: '2026-12-10', nextPayday: '2027-01-01' })
+check('reserve: usual of the group (subs included), unpaid', r1.length === 1 && r1[0].name === 'Logement' && r1[0].usual === 306667 && r1[0].amount === 306667, JSON.stringify(r1))
+const r2 = fixedReserve({ transactions: [...ftx, { type: 'expense', amount: 300000, category_id: 'home', occurred_on: '2026-12-05' }], categories: fc, recurring: [], cycles, today: '2026-12-10', nextPayday: '2027-01-01' })
+check('reserve: only what is still unpaid', r2.length === 1 && r2[0].amount === 6667, JSON.stringify(r2))
+const rentRec = [{ id: 'rr', name: 'Loyer', type: 'expense', amount: 300000, category_id: 'home', day_of_month: 15, starts_on: '2026-01-01', active: true }]
+const r3 = fixedReserve({ transactions: ftx, categories: fc, recurring: rentRec, cycles, today: '2026-12-10', nextPayday: '2027-01-01' })
+check('reserve: recurring items not counted twice', r3.length === 1 && r3[0].amount === 6667, JSON.stringify(r3))
+check('reserve: nothing without history', fixedReserve({ transactions: [], categories: fc, cycles, today: '2026-12-10', nextPayday: '2027-01-01' }).length === 0)
+
+const pj = project({ spendable: 1000000, transactions: [...ftx, { type: 'expense', amount: 300000, category_id: 'home', occurred_on: '2026-11-25' }], recurring: [],
+  nextPayday: '2027-01-01', today: '2026-11-30', fixed: fixedSet, reserved: [{ name: 'Logement', amount: 100000 }] })
+check('project: average ignores fixed costs', pj.dailyAverage === 1000, String(pj.dailyAverage))
+check('project: reserve set aside', pj.reservedTotal === 100000 && pj.endBalance === 1000000 - 100000 - 1000 * 31, String(pj.endBalance))
+
+const al = dailyAllowance({ spendable: 1000000, projection: { nextPayday: '2027-01-01', upcoming: [{ amount: -50000 }], reservedTotal: 306667 }, today: '2026-12-10', goals: 22000 })
+check('allowance: per day until payday, today included', al.daysLeft === 22 && al.available === 1000000 - 50000 - 306667 - 22000 && al.perDay === Math.floor(al.available / 22), JSON.stringify(al))
+check('allowance: never negative', dailyAllowance({ spendable: -5000, projection: { nextPayday: '2026-12-11', upcoming: [] }, today: '2026-12-10' }).perDay === 0)
+
+const pc = planCycle({ spendable: 1000000, transactions: ftx, recurring: [], categories: fc, payday: 1, today: new Date(2026, 11, 10) })
+check('planCycle: fixed costs wired in', pc.nextPayday === '2027-01-01' && pc.reservedTotal === 306667 && pc.dailyAverage === 667, JSON.stringify({ n: pc.nextPayday, r: pc.reservedTotal, d: pc.dailyAverage }))
 
 console.log(`planning: ${pass} passed, ${fail} failed`)
 process.exit(fail ? 1 : 0)

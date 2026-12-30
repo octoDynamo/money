@@ -10,7 +10,7 @@ const check = (name, ok, extra = '') => { if (ok) pass++; else { fail++; console
 
 let clock = 0
 const server = { categories: new Map(), accounts: new Map(), goals: new Map(), recurring: new Map(), transactions: new Map(), keyword_rules: new Map(), settings: new Map(), advisor_messages: new Map() }
-let schema = 8
+let schema = 9
 const keyOf = { keyword_rules: 'keyword', settings: 'user_id' }
 let online = true
 const remote = {
@@ -112,12 +112,12 @@ await syncNow(remote)
 check('settings + rules upload without unknown columns', getState().failed === 0 && server.settings.get('u1-other-device')?.payday === 28 && server.keyword_rules.has('harira'), JSON.stringify(getState()))
 
 // 11. An older database blocks sync (nothing pushed) until the migration runs.
-schema = 7
+schema = 8
 resetSchemaCheck()
 await save('accounts', { name: 'Blocked until migration', type: 'cash' })
 await syncNow(remote)
 check('old schema blocks sync', getState().status === 'schema' && ![...server.accounts.values()].some((a) => a.name === 'Blocked until migration'), JSON.stringify(getState()))
-schema = 8
+schema = 9
 await syncNow(remote)
 check('sync resumes after migration', [...server.accounts.values()].some((a) => a.name === 'Blocked until migration'))
 

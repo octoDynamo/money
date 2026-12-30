@@ -9,11 +9,13 @@ let userId = null
 const listeners = new Set()
 
 // One database per user, so signing out and in as someone else never mixes data.
-export function openDb(uid) {
+// middleware: extra Dexie middlewares (the Android app adds encryption at rest, see vault.js).
+export function openDb(uid, { name = `flouss-${uid}`, middleware = [] } = {}) {
   if (db && userId === uid) return db
   db?.close()
   userId = uid
-  db = new Dexie(`flouss-${uid}`)
+  db = new Dexie(name)
+  middleware.forEach((m) => db.use(m))
   db.version(1).stores({
     accounts: 'id, dirty',
     categories: 'id, dirty',

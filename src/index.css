@@ -654,7 +654,7 @@ small.over { color: var(--red); }
 .advisor-card.verdict-watch { box-shadow: inset 3px 0 0 #ff9f0a; }
 .advisor-card.verdict-fine { box-shadow: inset 3px 0 0 var(--green); }
 .insights-advisor { margin: 0 0 20px; }
-.clamp { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.clamp { display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .verdict { display: inline-block; border-radius: 999px; padding: 1px 8px; margin-right: 6px; font-size: 12px; font-weight: 700; }
 .verdict.fine { background: rgb(48 209 88 / 0.18); color: var(--green); }
 .verdict.watch { background: rgb(255 159 10 / 0.18); color: #ff9f0a; }
@@ -670,3 +670,20 @@ small.over { color: var(--red); }
 .composer textarea { flex: 1; resize: none; min-height: 40px; max-height: 140px; field-sizing: content; padding: 9px 14px; border-radius: 20px; border: 1px solid var(--separator); background: var(--cell); color: var(--label); font: inherit; font-size: 16px; }
 .composer textarea:focus-visible { outline: 2px solid var(--tint); outline-offset: 1px; }
 .composer .pill:disabled { opacity: 0.4; }
+
+/* Android app */
+.privacy-item { grid-template-columns: 1fr; padding: 12px 16px; }
+.privacy-item strong { display: block; font-weight: 600; margin-bottom: 2px; }
+.privacy-item p { color: var(--label-2); font-size: 15px; line-height: 1.4; }
+.btn-filled.destructive-fill { background: var(--red); color: #fff; }
+/* Scroll the newest message above the composer and tab bar, not behind them. */
+.conversation-end { scroll-margin-bottom: calc(env(safe-area-inset-bottom) + 170px); }
+.advisor-chips { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; margin: 4px -16px 0; padding: 0 16px; }
+.advisor-chips .suggestion { flex: none; white-space: nowrap; }
+
+/* ---- iPhone install guide (Safari, before Add to Home Screen) ---------------------------- */
+.install-guide { padding-top: calc(env(safe-area-inset-top) + 48px); }
+.install-guide h1 { font-family: var(--font-display); font-size: 34px; font-weight: 700; margin: 16px 4px 12px; }
+.install-logo { display: block; border-radius: 22px; margin: 0 4px; box-shadow: 0 0 0 1px var(--separator); }
+.install-guide .group { margin-top: 12px; }
+.chart-note { font-size: 12px; color: var(--label-3); margin-top: 6px; line-height: 1.35; }

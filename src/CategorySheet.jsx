@@ -15,6 +15,7 @@ export default function CategorySheet({ ref }) {
   const [name, setName] = useState('')
   const [parentId, setParentId] = useState('')
   const [budget, setBudget] = useState('')
+  const [fixed, setFixed] = useState(false)
   const [error, setError] = useState(null)
 
   useImperativeHandle(ref, () => ({ open: (c, opts) => sheet.current.open(c, opts) }))
@@ -25,11 +26,15 @@ export default function CategorySheet({ ref }) {
     setName(c?.name ?? '')
     setParentId(c ? c.parent_id ?? '' : p)
     setBudget(centsToInput(c?.monthly_budget))
+    setFixed(!!c?.fixed)
     setError(null)
   }
 
   const hasSubs = category && all.some((c) => c.parent_id === category.id)
   const groups = buildTree(all).filter((g) => g.id !== category?.id)
+  // A subcategory of a fixed group is fixed too.
+  const parent = !hasSubs && parentId ? all.find((c) => c.id === parentId) : null
+  const inherited = !!parent?.fixed
 
   async function submit() {
     const clean = name.trim()
@@ -37,7 +42,7 @@ export default function CategorySheet({ ref }) {
     if (!clean) return setError('Give the category a name.')
     if (cents === null && budget.trim() !== '') return setError('Enter a budget like 1500, or leave it empty.')
     if (all.some((c) => c.id !== category?.id && c.name.toLowerCase() === clean.toLowerCase())) return setError(`“${clean}” already exists.`)
-    await save('categories', { ...(category ? { id: category.id } : {}), name: clean, parent_id: hasSubs ? null : parentId || null, monthly_budget: cents })
+    await save('categories', { ...(category ? { id: category.id } : {}), name: clean, parent_id: hasSubs ? null : parentId || null, monthly_budget: cents, fixed: fixed && !inherited })
     sheet.current.close()
   }
 
@@ -90,6 +95,16 @@ export default function CategorySheet({ ref }) {
       <p className="group-footer">
         {hasSubs ? 'This group has subcategories, so it stays a group. ' : ''}
         The budget is per pay cycle. A group’s budget covers all its subcategories.
+      </p>
+      <ul className="group">
+        <li className="field">
+          <label htmlFor="cat-fixed">Fixed expense</label>
+          <span className="field-status">{inherited ? `Like ${parent.name}` : ''}</span>
+          <input id="cat-fixed" type="checkbox" role="switch" className="switch" checked={fixed || inherited} disabled={inherited} onChange={(e) => setFixed(e.target.checked)} />
+        </li>
+      </ul>
+      <p className="group-footer">
+        For costs paid every cycle, like rent (logement), a loan or school fees{hasSubs ? ', for the whole group' : ''}. They’re left out of daily averages, and until they’re paid each cycle their usual amount is set aside from what you can spend per day.
       </p>
       {error && <p className="error" role="alert">{error}</p>}
       {category && (

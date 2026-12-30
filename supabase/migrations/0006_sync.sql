@@ -9,7 +9,7 @@ alter table public.settings add column deleted_at timestamptz;
 -- The server clock decides updated_at, so a phone with a wrong clock can't break the sync cursor.
 create function public.touch_updated_at() returns trigger
 language plpgsql set search_path = '' as $$
-begin
+begin 
   new.updated_at := clock_timestamp();
   return new;
 end $$;

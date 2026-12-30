@@ -7,6 +7,7 @@ import { dayLabel } from './lib/dates'
 import { toneFor } from './lib/greeting'
 import { ChevronLeft, ChevronRight } from './icons'
 import { rootOf } from './lib/categories'
+import { fixedCategories, isEveryday } from './lib/planning'
 import Budgets from './Budgets'
 import { AdvisorCard } from './Advisor'
 
@@ -20,16 +21,20 @@ async function cycleData(db, { start, end }) {
   return { rows, categories }
 }
 
+// The daily chart and average show everyday spending only: fixed costs (categories marked fixed, like
+// rent) and entries posted by recurring items are counted in the totals, but would distort the average.
 function summarize({ rows, categories }, cycle) {
   const perDay = Object.fromEntries(cycle.days.map((d) => [d, 0]))
   const byCategory = new Map()
+  const fixed = fixedCategories(categories)
   let spent = 0
+  let everyday = 0
   let received = 0
   let biggest = null
   for (const t of rows) {
     if (t.type === 'income') { received += t.amount; continue }
     spent += t.amount
-    perDay[t.occurred_on] += t.amount
+    if (isEveryday(t, fixed)) { everyday += t.amount; perDay[t.occurred_on] += t.amount }
     // Roll every expense up to its group; remember which sub it came from.
     const root = rootOf(t.category_id, categories)
     const key = root?.id ?? 'none'
@@ -44,7 +49,7 @@ function summarize({ rows, categories }, cycle) {
   }
   const elapsed = cycle.days.filter((d) => d <= cycle.today).length || cycle.days.length
   const groups = [...byCategory.values()].sort((a, b) => b.amount - a.amount)
-  return { perDay, categories: groups, spent, received, biggest, average: Math.round(spent / elapsed) }
+  return { perDay, categories: groups, spent, received, biggest, fixedSpent: spent - everyday, elapsed, average: Math.round(everyday / elapsed) }
 }
 
 function DailyChart({ cycle, perDay, average, selected, onSelect }) {
@@ -95,7 +100,7 @@ export default function Insights({ payday, onEditBudgets, onAdvisor }) {
   }
 
   const s = data && summarize(data, cycle)
-  const headline = selected ? s.perDay[selected] : s?.spent ?? 0
+  const headline = selected ? s.perDay[selected] : s?.spent ?? 0 // a day: its everyday spending
   const { whole, cents } = splitDh(headline)
 
   return (
@@ -107,12 +112,13 @@ export default function Insights({ payday, onEditBudgets, onAdvisor }) {
       </div>
 
       <section className="chart-card" aria-live="polite">
-        <p className="chart-label">{selected ? dayLabel(selected) : 'Spent this cycle'}</p>
+        <p className="chart-label">{selected ? `${dayLabel(selected)} · everyday spending` : 'Spent this cycle'}</p>
         <p className="chart-amount">{whole}<span>{cents} MAD</span></p>
         {s ? (
           <DailyChart key={cycle.start} cycle={cycle} perDay={s.perDay} average={s.average} selected={selected} onSelect={setSelected} />
         ) : <div className="chart skeleton" />}
         {s && s.average > 0 && <p className="chart-legend"><i /> Daily average {formatDh(s.average)}</p>}
+        {s && s.fixedSpent > 0 && <p className="chart-note">Bars and average: everyday spending. Fixed costs and recurring entries ({formatDhShort(s.fixedSpent)}) are left out.</p>}
       </section>
 
       {s && (
@@ -174,9 +180,15 @@ export default function Insights({ payday, onEditBudgets, onAdvisor }) {
                   <span className="cell-value">{formatDh(s.biggest.amount)}</span>
                 </li>
                 <li className="cell">
-                  <span className="cell-text">Daily average<small>Over {cycle.days.filter((d) => d <= cycle.today).length} days</small></span>
+                  <span className="cell-text">Daily average<small>Everyday spending over {s.elapsed} days</small></span>
                   <span className="cell-value">{formatDh(s.average)}</span>
                 </li>
+                {s.fixedSpent > 0 && (
+                  <li className="cell">
+                    <span className="cell-text">Fixed costs<small>Fixed categories and recurring entries</small></span>
+                    <span className="cell-value">{formatDh(s.fixedSpent)}</span>
+                  </li>
+                )}
               </ul>
             </section>
           )}

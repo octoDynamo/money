@@ -7,38 +7,14 @@ import { buildFacts, factsText, isNotable, whatIf, dh } from '../src/lib/facts.j
 import { cycleFor } from '../src/lib/cycle.js'
 import { chat, chatJson, OllamaDown } from './llm.mjs'
 import { chatSystem, purchaseQuestion, purchaseSystem, reportSystem, VERDICT_FORMAT } from './prompts.mjs'
+import { floorVerdict, numbersReason, reportDue } from '../src/lib/advice.js'
+
+export { floorVerdict, numbersReason, reportDue }
 
 const RANK = { fine: 0, watch: 1, risky: 2 }
 const midnight = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate())
 const isoDay = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 const dayLabel = (iso) => new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(new Date(`${iso}T12:00:00Z`))
-
-// The verdict the numbers alone justify. The model may be stricter, never more lenient.
-export function floorVerdict(w) {
-  if (w.after.runOutOn && (!w.before.runOutOn || w.after.runOutOn < w.before.runOutOn)) return 'risky'
-  const overBudget = w.after.budget && w.after.budget.ratio > 1 && (!w.before.budget || w.before.budget.ratio <= 1)
-  const goalsHit = w.goalsPerMonth > 0 && w.after.endBalance < w.goalsPerMonth && w.before.endBalance >= w.goalsPerMonth
-  return overBudget || goalsHit ? 'watch' : 'fine'
-}
-
-// A plain explanation from the before/after numbers (used when the model's answer is unusable or too lenient).
-export function numbersReason(tx, w) {
-  const parts = [w.after.runOutOn
-    ? `After ${dh(tx.amount)}, money would run out on ${dayLabel(w.after.runOutOn)}, before payday${w.before.runOutOn ? ` (it was ${dayLabel(w.before.runOutOn)})` : ''}.`
-    : `After ${dh(tx.amount)}, about ${dh(w.after.endBalance)} would be left on payday (was ${dh(w.before.endBalance)}).`]
-  if (w.after.budget && w.after.budget.ratio > 1) parts.push(`${w.after.budget.name} is now at ${dh(w.after.budget.spent)} of its ${dh(w.after.budget.budget)} budget.`)
-  if (w.goalsPerMonth > 0 && w.after.endBalance < w.goalsPerMonth) parts.push(`That leaves less than the ${dh(w.goalsPerMonth)} your goals need this month.`)
-  return parts.join(' ')
-}
-
-// Which report is due today, if any. reports: [{ body, created_at }] of kind 'report'.
-export function reportDue(today, cycleStart, reports) {
-  const sunday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - today.getDay())
-  const since = (iso) => reports.filter((r) => r.created_at.slice(0, 10) >= iso)
-  if (!since(cycleStart).some((r) => r.body.startsWith('Payday report'))) return 'payday'
-  if (!since(isoDay(sunday)).length) return 'weekly'
-  return null
-}
 
 export function makeAdvisor({ supabase, model, baseUrl, lang = 'en', fetchImpl = fetch, now = () => new Date(), state = {}, saveState = () => {}, log = console.log, limits = {} }) {
   const llm = { model, baseUrl, fetchImpl }

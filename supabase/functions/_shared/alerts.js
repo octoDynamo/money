@@ -1,7 +1,7 @@
 // Which push alerts a user should get today. Pure: shared by the app's tests and the server function.
 import { balances } from './ledger.js'
 import { cycleFor } from './cycle.js'
-import { budgetStatus, dueDates, project } from './planning.js'
+import { budgetStatus, dueDates, planCycle } from './planning.js'
 
 const fmt = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 0 })
 const dh = (c) => `${fmt.format(Math.round(c / 100)).replace(/ /g, ' ')} MAD`
@@ -11,7 +11,6 @@ const live = (rows) => rows.filter((r) => !r.deleted_at)
 
 // today: Date at local midnight of the user's day. Each alert has kind + ref used to send it only once.
 export function computeAlerts({ settings, accounts, transactions, recurring, categories }, today) {
-  const iso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`
   const tomorrow = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1)
   const tomorrowIso = `${tomorrow.getFullYear()}-${String(tomorrow.getMonth() + 1).padStart(2, '0')}-${String(tomorrow.getDate()).padStart(2, '0')}`
   const tx = live(transactions)
@@ -34,10 +33,7 @@ export function computeAlerts({ settings, accounts, transactions, recurring, cat
 
   // 3. Projection: running out before payday, or dipping below the alert level.
   const spendable = balances(accounts, tx).filter((a) => a.type !== 'savings').reduce((s, a) => s + a.balance, 0)
-  const nextPaydayDate = new Date(...cycle.end.split('-').map((n, i) => Number(n) - (i === 1 ? 1 : 0)))
-  nextPaydayDate.setDate(nextPaydayDate.getDate() + 1)
-  const nextPayday = `${nextPaydayDate.getFullYear()}-${String(nextPaydayDate.getMonth() + 1).padStart(2, '0')}-${String(nextPaydayDate.getDate()).padStart(2, '0')}`
-  const p = project({ spendable, transactions: tx, recurring: live(recurring), nextPayday, today: iso, alertLevel: settings?.low_balance_alert ?? null })
+  const p = planCycle({ spendable, transactions: tx, recurring: live(recurring), categories: categories ?? [], payday: settings?.payday ?? null, today, alertLevel: settings?.low_balance_alert ?? null })
   if (p.runOutOn) {
     alerts.push({ kind: 'run-out', ref: `${cycle.start}:${p.runOutOn}`, title: 'Money is running low', body: `At this pace you’ll run out on ${label(p.runOutOn)}, before payday.` })
   } else if (p.belowAlertOn) {

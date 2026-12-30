@@ -1,8 +1,8 @@
 // Posts recurring charges/income that are due. Safe to run any number of times, on any device:
 // each occurrence has a fixed id, so it's created once, and stays deleted if you delete it.
-import { getDb, live, saveMany } from './db'
-import { dueOccurrences } from './planning'
-import { todayISO } from './dates'
+import { getDb, live, saveMany } from './db.js'
+import { dueOccurrences } from './planning.js'
+import { todayISO } from './dates.js'
 
 let busy = false
 export async function postRecurring() {

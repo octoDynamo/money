@@ -2,13 +2,11 @@
 // uses, so every figure the model quotes matches what you see. Pure: shared by the app and the laptop worker.
 import { balances } from './ledger.js'
 import { cycleFor } from './cycle.js'
-import { budgetStatus, goalProgress, project } from './planning.js'
-import { toISODate } from './dates.js'
+import { budgetStatus, dailyAllowance, goalProgress, planCycle } from './planning.js'
 
 const live = (rows = []) => rows.filter((r) => !r.deleted_at)
 const fmt = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 0 })
 export const dh = (c) => `${fmt.format(Math.round(c / 100)).replace(/\s/g, ' ')} MAD`
-const dayAfter = (iso) => { const [y, m, d] = iso.split('-').map(Number); return toISODate(new Date(y, m - 1, d + 1)) }
 
 // Expense totals per top-level category (a sub's spending counts for its group) between two dates.
 function byGroup(categories, expenses) {
@@ -35,7 +33,9 @@ export function buildFacts(data, today) {
   const accounts = balances(data.accounts, tx)
   const spendable = accounts.filter((a) => a.type !== 'savings').reduce((s, a) => s + a.balance, 0)
   const savings = accounts.filter((a) => a.type === 'savings').reduce((s, a) => s + a.balance, 0)
-  const p = project({ spendable, transactions: tx, recurring: live(data.recurring), nextPayday: dayAfter(cycle.end), today: iso, alertLevel: data.settings?.low_balance_alert ?? null })
+  const p = planCycle({ spendable, transactions: tx, recurring: live(data.recurring), categories, payday: data.settings?.payday ?? null, today, alertLevel: data.settings?.low_balance_alert ?? null })
+  const goals = live(data.goals).map((g) => ({ name: g.name, target: g.target_amount, targetDate: g.target_date ?? null, ...goalProgress(g, tx, iso) }))
+  const goalsNeed = goals.reduce((s, g) => s + (g.done ? 0 : g.perMonth ?? 0), 0)
 
   // This cycle vs the average of the 3 previous cycles, per group.
   const current = byGroup(categories, expenses)
@@ -55,8 +55,10 @@ export function buildFacts(data, today) {
     spent: expenses.reduce((s, t) => s + t.amount, 0),
     groups,
     budgets: budgetStatus(categories, expenses).map((b) => ({ id: b.id, name: b.name, budget: b.budget, spent: b.spent, left: b.left, ratio: b.ratio })),
-    projection: { dailyAverage: p.dailyAverage, endBalance: p.endBalance, runOutOn: p.runOutOn, belowAlertOn: p.belowAlertOn, nextPayday: p.nextPayday, upcoming: p.upcoming },
-    goals: live(data.goals).map((g) => ({ name: g.name, target: g.target_amount, targetDate: g.target_date ?? null, ...goalProgress(g, tx, iso) })),
+    projection: { dailyAverage: p.dailyAverage, endBalance: p.endBalance, runOutOn: p.runOutOn, belowAlertOn: p.belowAlertOn, nextPayday: p.nextPayday, upcoming: p.upcoming, reserved: p.reserved, reservedTotal: p.reservedTotal },
+    // Everyday money per day until payday, after scheduled items, unpaid fixed costs and goal savings.
+    allowance: { ...dailyAllowance({ spendable, projection: p, today: iso, goals: goalsNeed }), goals: goalsNeed },
+    goals,
     biggest: [...expenses].sort((a, b) => b.amount - a.amount).slice(0, 5)
       .map((t) => ({ note: t.note ?? '', amount: t.amount, category: names.get(t.category_id) ?? 'Uncategorized', date: t.occurred_on })),
     toReview: tx.filter((t) => t.status === 'pending').length,
@@ -75,7 +77,8 @@ export function factsText(f) {
     ...f.groups.slice(0, 10).map((g) => `- ${g.name}: ${dh(g.spent)} (usual ${dh(g.usual)})`),
     'Budgets:',
     ...(f.budgets.length ? f.budgets.map((b) => `- ${b.name}: ${dh(b.spent)} of ${dh(b.budget)} (${pct(b.ratio)}), ${b.left >= 0 ? `${dh(b.left)} left` : `${dh(-b.left)} over`}`) : ['- none set']),
-    `Projection: about ${dh(f.projection.dailyAverage)} a day of everyday spending. ${f.projection.runOutOn ? `Money runs out on ${f.projection.runOutOn}, before payday.` : `About ${dh(f.projection.endBalance)} left on payday.`}${f.projection.belowAlertOn && !f.projection.runOutOn ? ` Drops below the alert level on ${f.projection.belowAlertOn}.` : ''}`,
+    `Everyday spending (fixed costs and recurring entries left out): about ${dh(f.projection.dailyAverage)} a day lately; ${dh(f.allowance.perDay)} a day is what can be spent until payday. ${f.projection.runOutOn ? `Money runs out on ${f.projection.runOutOn}, before payday.` : `About ${dh(f.projection.endBalance)} left on payday.`}${f.projection.belowAlertOn && !f.projection.runOutOn ? ` Drops below the alert level on ${f.projection.belowAlertOn}.` : ''}`,
+    `Set aside for fixed costs not paid yet this cycle: ${f.projection.reserved.map((r) => `${r.name} ${dh(r.amount)}`).join('; ') || 'nothing'}.`,
     `Scheduled before payday: ${f.projection.upcoming.map((u) => `${u.name} ${u.amount < 0 ? '−' : '+'}${dh(Math.abs(u.amount))} on ${u.date}`).join('; ') || 'nothing'}.`,
     'Savings goals:',
     ...(f.goals.length ? f.goals.map((g) => `- ${g.name}: ${dh(g.saved)} of ${dh(g.target)} (${pct(Math.max(g.ratio, 0))})${g.done ? ', reached' : g.perMonth ? `, needs ${dh(g.perMonth)} a month to reach it by ${g.targetDate}` : `, ${dh(g.left)} to go, no date`}`) : ['- none']),
@@ -95,8 +98,8 @@ export function whatIf(data, today, purchase) {
   const before = buildFacts(without, today)
   const after = buildFacts(withIt, today)
   const spendableAfter = before.spendable - (purchase.type === 'expense' ? purchase.amount : 0)
-  const p = project({ spendable: spendableAfter, transactions: without.transactions, recurring: live(data.recurring),
-    nextPayday: before.projection.nextPayday, today: before.asOf, alertLevel: data.settings?.low_balance_alert ?? null })
+  const p = planCycle({ spendable: spendableAfter, transactions: without.transactions, recurring: live(data.recurring), categories: live(data.categories),
+    payday: data.settings?.payday ?? null, today, alertLevel: data.settings?.low_balance_alert ?? null })
   const goalsPerMonth = before.goals.reduce((s, g) => s + (g.done ? 0 : g.perMonth ?? 0), 0)
   return {
     before: { spendable: before.spendable, endBalance: before.projection.endBalance, runOutOn: before.projection.runOutOn, budget: budgetOf(before) },

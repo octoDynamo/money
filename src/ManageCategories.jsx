@@ -17,7 +17,7 @@ export default function ManageCategories({ onBack }) {
     <li className={`cell${sub ? ' sub-cell' : ''}`}>
       <button className="cell-button" onClick={() => sheet.current.open(c)}>
         {sub ? <span /> : <span className={`squircle tone-${toneFor(c.name)}`} aria-hidden="true">{c.name[0].toUpperCase()}</span>}
-        <span className="cell-text">{c.name}{c.monthly_budget ? <small>Budget {formatDhShort(c.monthly_budget)}</small> : null}</span>
+        <span className="cell-text">{c.name}{c.monthly_budget || c.fixed ? <small>{[c.fixed && 'Fixed expense', c.monthly_budget && `Budget ${formatDhShort(c.monthly_budget)}`].filter(Boolean).join(' · ')}</small> : null}</span>
         <span className="cell-value"><ChevronRight size={16} className="disclosure" /></span>
       </button>
     </li>
